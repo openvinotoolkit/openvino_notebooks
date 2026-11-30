@@ -5,7 +5,15 @@ import yaml
 
 import validate_notebooks
 from nightly_report.constants import SkipReason
-from validate_notebooks import NotebookStatus, get_ignore_list_notebooks, get_ignored_notebooks_from_yaml, prepare_test_plan, resolve_skip_reasons
+from nightly_report.workflow import job_ignore_lists, workflow_job_spec
+from validate_notebooks import (
+    NotebookStatus,
+    get_ignore_list_notebooks,
+    get_ignore_list_sources,
+    get_ignored_notebooks_from_yaml,
+    prepare_test_plan,
+    resolve_skip_reasons,
+)
 
 CI_DIR = Path(__file__).resolve().parents[2]
 NOT_ALLOWED_NOTEBOOKS = {
@@ -67,7 +75,9 @@ def skip_config(tmp_path) -> Path:
 @pytest.fixture
 def ignore_txt(tmp_path) -> Path:
     path = tmp_path / "ignore.txt"
-    path.write_text("notebooks/txt-ignored/txt-ignored.ipynb\n\n   \n  notebooks/both/both.ipynb  \n", encoding="utf-8")
+    path.write_text(
+        "# Missing dependency\nnotebooks/txt-ignored/txt-ignored.ipynb\n\n   \n  # Another reason\n  notebooks/both/both.ipynb  \n", encoding="utf-8"
+    )
     return path
 
 
@@ -115,12 +125,15 @@ def test_get_ignore_list_notebooks(ignore_txt):
     ]
 
 
-@pytest.mark.parametrize("job_name", ["build_treon_igpu", "build_treon_dgpu"])
-def test_nightly_gpu_jobs_skip_not_allowed_resources(job_name, skip_config):
+@pytest.mark.parametrize(("job_name", "device"), [("build_treon_igpu", "igpu"), ("build_treon_dgpu", "dgpu")])
+@pytest.mark.parametrize("python_version", ["3.11", "3.14"])
+def test_nightly_gpu_jobs_skip_not_allowed_resources(job_name, device, python_version, skip_config):
     repo_root = CI_DIR.parent
     workflow = yaml.safe_load((repo_root / ".github/workflows/treon_nightly.yml").read_text(encoding="utf-8"))
-    ignore_lists = workflow["jobs"][job_name]["with"]["ignore_list"].split()
+    spec = workflow_job_spec(workflow["jobs"][job_name])
+    ignore_lists = job_ignore_lists({job_name: spec}, job_name, device, "ubuntu-22.04", python_version, [])
     assert ".ci/not_allowed_resources.txt" in ignore_lists
+    assert (".ci/py314_incompatible.txt" in ignore_lists) == (python_version == "3.14")
     if job_name == "build_treon_igpu":
         assert {".ci/gpu_oom.txt", ".ci/igpu_timeouts.txt"} <= set(ignore_lists)
     assert NOT_ALLOWED_NOTEBOOKS <= set(get_ignore_list_notebooks([str(CI_DIR / "not_allowed_resources.txt")]))
@@ -128,7 +141,7 @@ def test_nightly_gpu_jobs_skip_not_allowed_resources(job_name, skip_config):
     assert not missing
 
     test_plan = prepare_test_plan(
-        config("ubuntu-22.04", "3.11", "gpu"),
+        config("ubuntu-22.04", python_version, "gpu"),
         sorted(path.as_posix() for path in NOT_ALLOWED_NOTEBOOKS),
         str(skip_config),
         [str(repo_root / path) for path in ignore_lists],
@@ -144,6 +157,13 @@ def test_not_allowed_resources_list_only_used_by_nightly_gpu_jobs():
     workflow = yaml.safe_load((CI_DIR.parent / ".github/workflows/treon_nightly.yml").read_text(encoding="utf-8"))
     jobs = {name for name, job in workflow["jobs"].items() if ".ci/not_allowed_resources.txt" in job.get("with", {}).get("ignore_list", "").split()}
     assert jobs == {"build_treon_igpu", "build_treon_dgpu"}
+
+
+def test_get_ignore_list_sources_ignores_comments(ignore_txt, tmp_path):
+    assert get_ignore_list_sources([str(ignore_txt)], tmp_path / "notebooks") == {
+        "txt-ignored/txt-ignored.ipynb": "ignore.txt",
+        "both/both.ipynb": "ignore.txt",
+    }
 
 
 def test_resolve_skip_reasons_precedence(skip_config, ignore_txt):
