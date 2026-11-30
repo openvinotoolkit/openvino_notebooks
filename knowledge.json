@@ -477,6 +477,37 @@
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
   },
+  "4dd0971f9b1b": {
+   "attempts": [
+    {
+     "action": "Filed one issue; no code change because a memory limit on one runner/night is not a deterministic notebook defect.",
+     "applied_learning": "Baseline protocol only; related OpenVINO signatures were GPU resource errors and did not apply.",
+     "confidence": "low",
+     "date": "2026-11-30",
+     "dead_ends": "Reducing DECODER_CHUNK_SIZE would be speculative without a reproduction or memory measurements; the py3.11 config passed with different librosa/scipy versions but those do not affect decoder memory.",
+     "lesson": "For single-night CPU allocation failures on Windows runners, compare per-run memory and prior pass history before editing helper chunk sizes; unverified without runner memory telemetry.",
+     "next_step": "Check whether it recurs on Windows py3.12; if so log process memory before the decode and consider lowering the decode chunk length in qwen_3_tts_helper.py or releasing earlier models.",
+     "nightly_run_id": 46329003176,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46329003176",
+     "outcome": "issue",
+     "prior_feedback": "none available: no knowledge note for this signature and feedback self_improvement sections were empty.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46351749312",
+     "root_cause": "unknown: CPU plugin could not allocate 239409792 bytes for a Pad node in the qwen3-tts speech decoder on cpu-windows-2022-py3.12; same notebook passed the previous three nights with unchanged code and OpenVINO 2026.4.1, which points to runner memory pressure but is unproven.",
+     "self_assessment": "Supported: error is a plain allocation failure, passed the prior three nights. Not verified: runner memory state, notebook not executed locally; cause may still be a helper memory regression."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "openvino",
+   "exception_type": "RuntimeError",
+   "first_seen": "2026-11-30",
+   "headline": "RuntimeError: Exception from src\\inference\\src\\cpp\\infer_request.cpp:224:",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-11-30",
+   "notebooks": [
+    "notebooks/qwen3-tts/qwen3-tts.ipynb"
+   ]
+  },
   "4ecfc899d4b0": {
    "attempts": [
     {
@@ -871,6 +902,61 @@
     "notebooks/yolov11-optimization/yolov11-keypoint-detection.ipynb"
    ]
   },
+  "97b53fa0ebd2": {
+   "attempts": [
+    {
+     "action": "Filed one issue proposing an lxml exclusion or pin in .ci/dev-requirements.txt, which is outside the files this workflow may edit.",
+     "applied_learning": "Applied the baseline rule to trace the failure to the earliest build error and check wheel availability per Python version using PyPI metadata.",
+     "confidence": "medium",
+     "date": "2026-11-30",
+     "dead_ends": "A PR was ruled out because .ci files are out of scope; notebooks do not need to change; retrying pip does not help since the sdist build is deterministic.",
+     "lesson": "When a pip step fails with a sdist build on a new Python version, compare the wheel list of the latest release against the previous release on PyPI before looking at notebooks; applies while the new release lacks the wheel.",
+     "next_step": "Add lxml!=6.2.1 (or lxml<6.2.1) to .ci/dev-requirements.txt, or wait for lxml to publish cp314 Windows wheels, then rerun the Windows py3.14 jobs.",
+     "nightly_run_id": 46329003176,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46329003176",
+     "outcome": "issue",
+     "prior_feedback": "none available: no knowledge note for this signature and feedback self_improvement sections were empty.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46351749312",
+     "root_cause": "pip install of .ci/dev-requirements.txt on cpu-windows-2022-py3.14 falls back to building the lxml sdist (missing libxml/xmlversion.h) in all 5 batches; lxml 6.2.1 was published 2026-11-29 without cp314 win_amd64 wheels while 6.2.0 has them; lxml is most likely pulled by pyspelling.",
+     "self_assessment": "Supported by build log and PyPI file listing for 6.2.0 vs 6.2.1; not verified: the exact dependency path to lxml (pyspelling assumed) and the fix itself, since no Windows runner is available."
+    }
+   ],
+   "category": "infra",
+   "error_class": "job_failed_before_tests",
+   "exception_type": "",
+   "first_seen": "2026-11-30",
+   "headline": "job_failed_before_tests: Install python dependencies",
+   "investigations": 1,
+   "kind": "infra",
+   "last_seen": "2026-11-30",
+   "notebooks": [
+    "notebooks/3D-segmentation-point-clouds/3D-segmentation-point-clouds.ipynb",
+    "notebooks/action-recognition-webcam/action-recognition-webcam.ipynb",
+    "notebooks/async-api/async-api.ipynb",
+    "notebooks/bernini-r-image-video/bernini-r-image-video.ipynb",
+    "notebooks/funasr-nano/funasr-nano.ipynb",
+    "notebooks/gdrnpp-full-pipeline/gdrnpp-full-pipeline.ipynb",
+    "notebooks/gemma4/gemma4.ipynb",
+    "notebooks/glm-ocr/glm-ocr.ipynb",
+    "notebooks/granite-4.0/granite-4.0.ipynb",
+    "notebooks/handwritten-ocr/handwritten-ocr.ipynb",
+    "notebooks/hello-detection/hello-detection.ipynb",
+    "notebooks/hello-segmentation/hello-segmentation.ipynb",
+    "notebooks/hello-world/hello-world.ipynb",
+    "notebooks/hugging-face-hub/hugging-face-hub.ipynb",
+    "notebooks/hunyuan-ocr/hunyuan-ocr.ipynb",
+    "notebooks/image-classification-quantization/image-classification-quantization.ipynb",
+    "notebooks/laya-decision-models/laya-decision-models.ipynb",
+    "notebooks/lfm3/lfm3.ipynb",
+    "notebooks/llm-agent-rag-llamaindex/llm-agent-rag-llamaindex.ipynb",
+    "notebooks/llm-chatbot/llm-chatbot-generate-api.ipynb",
+    "notebooks/llm-chatbot/llm-chatbot.ipynb",
+    "notebooks/llm-lora/llm-lora.ipynb",
+    "notebooks/meter-reader/meter-reader.ipynb",
+    "notebooks/mineru2.5/mineru2.5.ipynb",
+    "notebooks/minicpm-ocr/minicpm-ocr.ipynb"
+   ]
+  },
   "a055acee5cc0": {
    "attempts": [
     {
@@ -932,6 +1018,22 @@
   "a5c3fb90c901": {
    "attempts": [
     {
+     "action": "Filed one issue (suspected transient) noting the recurrence on Windows runners; no code change.",
+     "applied_learning": "Applied the 2026-11-22 next step: confirmed whether other pairs fail on this host (none) before proposing helper retries.",
+     "confidence": "medium",
+     "date": "2026-11-30",
+     "dead_ends": "Earlier issue 3917 was closed completed without a code change; no other pair in the digest shows the host failing, so a download_file retry change on a single occurrence stays speculative.",
+     "lesson": "Count Windows DNS failures for storage.openvinotoolkit.org across nights; two occurrences on different notebooks justify evaluating a download retry in the shared helper.",
+     "next_step": "If Windows DNS failures for storage.openvinotoolkit.org recur, check DNS/egress on the Windows runners and consider connection-error retries in notebook_utils.download_file as a separate change.",
+     "nightly_run_id": 46329003176,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46329003176",
+     "outcome": "issue",
+     "prior_feedback": "Memory note 2026-11-22 and closed issue 3917 (no self-improvement text recorded); the DNS failure recurred, so the earlier close did not remove the cause.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46351749312",
+     "root_cause": "NameResolutionError (getaddrinfo failed) for storage.openvinotoolkit.org while downloading people.mp4 in yolov11-object-detection on cpu-windows-2022-py3.13; the pair passed the previous nights with unchanged code, so it looks like transient runner DNS; repeat of the 2026-11-22 Windows py3.12 DNS failure.",
+     "self_assessment": "Supported by the NameResolutionError and pass history; not verified: runner DNS health, and whether download_file lacks retries (not inspected in depth)."
+    },
+    {
      "action": "Filed one issue labelled by policy; no code change since download_file has no retry but changing the shared helper on a single occurrence would be speculative.",
      "confidence": "medium",
      "date": "2026-11-22",
@@ -948,12 +1050,43 @@
    "error_class": "network",
    "exception_type": "Exception",
    "first_seen": "2026-11-22",
-   "headline": "Exception: File downloading failed with error: HTTPSConnectionPool(host='storage.openvinotoolkit.org', port=443): Max retries exceeded with url: /repositories/openvino_notebooks/data/data/video/Sheldon%20Cooper%20Jim%20Parsons%20at%20Intels%20Lab.mp4 (Caused by NameResolutionError(\"HTTPSConnection(\u2026",
+   "headline": "Exception: File downloading failed with error: HTTPSConnectionPool(host='storage.openvinotoolkit.org', port=443): Max retries exceeded with url: /repositories/openvino_notebooks/data/data/video/people.mp4 (Caused by NameResolutionError(\"HTTPSConnection(host='storage.openvinotoolkit.org', port=443):\u2026",
+   "investigations": 2,
+   "kind": "error",
+   "last_seen": "2026-11-30",
+   "notebooks": [
+    "notebooks/yolov11-optimization/yolov11-object-detection.ipynb"
+   ]
+  },
+  "aa6b1a3c5a95": {
+   "attempts": [
+    {
+     "action": "Filed one issue (suspected transient); no code change.",
+     "applied_learning": "Baseline protocol: separated network failures from notebook defects using pass history.",
+     "confidence": "medium",
+     "date": "2026-11-30",
+     "dead_ends": "Switching URL form or adding retries on a single 503 would be speculative; the notebook and URL are unchanged since it last passed.",
+     "lesson": "For one-night 503 on a github.com blob URL, wait for a repeat before changing the notebook; recurrence across nights would justify moving the asset.",
+     "next_step": "If 503 or rate-limit failures from github.com recur for this URL, consider hosting the sample on storage.openvinotoolkit.org or adding retries in download_file.",
+     "nightly_run_id": 46329003176,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46329003176",
+     "outcome": "issue",
+     "prior_feedback": "none available: no knowledge note for this signature; related network notes concern other hosts.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46351749312",
+     "root_cause": "HTTP 503 from github.com when downloading data_video_sun_5s.mp4 (blob URL with ?raw=true from sammysun0711/openvino_aigc_samples) in wav2lip on cpu-ubuntu-22.04-py3.14; the pair passed the previous nights, so this looks like a transient GitHub or proxy error.",
+     "self_assessment": "Supported by the 503 status and pass history; not verified: GitHub availability at that time or whether the blob URL form is fragile."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "network",
+   "exception_type": "Exception",
+   "first_seen": "2026-11-30",
+   "headline": "Exception: 503 Server Error: Service Unavailable for url: https://github.com/sammysun0711/openvino_aigc_samples/blob/main/Wav2Lip/data_video_sun_5s.mp4?raw=true",
    "investigations": 1,
    "kind": "error",
-   "last_seen": "2026-11-22",
+   "last_seen": "2026-11-30",
    "notebooks": [
-    "notebooks/whisper-asr-genai/whisper-asr-genai.ipynb"
+    "notebooks/wav2lip/wav2lip.ipynb"
    ]
   },
   "adb6d1303d57": {
@@ -1223,6 +1356,22 @@
   "f5a035f89961": {
    "attempts": [
     {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the Request ID changes the signature each night.",
+     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate; current group.md shows the same repo and 401.",
+     "confidence": "high",
+     "date": "2026-11-30",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 46329003176,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46329003176",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-11-28 reached the same none outcome; issue 3879 is still open with no maintainer response, so nothing is validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46351749312",
+     "root_cause": "snapshot_download of the gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 9 configs because the CI runner has no authorized token; same repo-level cause as open issue 3879.",
+     "self_assessment": "Supported by the 401 GatedRepoError on the same repo, the 4-night history and issue 3879; no fix attempted and none appropriate."
+    },
+    {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; only the Request ID in the signature changes nightly.",
      "applied_learning": "Applied the memory lesson to alias by repository name to issue 3879 instead of filing a duplicate; re-read issue 3879 and the current group.md show the same repo and 401.",
      "confidence": "high",
@@ -1253,32 +1402,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/45934031801",
      "root_cause": "snapshot_download of the gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because the CI runner has no authorized token; same cause as open issue 3879.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and issue 3879 body. Issue 3879 was filed for the iGPU config only but the cause is repo-level; no fix attempted."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; Request ID changes the signature each night.",
-     "applied_learning": "Applied the 2026-11-25 memory lesson: aliased by repository name to issue 3879 instead of filing a duplicate; the current log shows the same repo and 401.",
-     "confidence": "high",
-     "date": "2026-11-26",
-     "dead_ends": "Notebook code cannot grant gated access; replacing the model source, CI token plumbing or skip lists are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name rather than by signature while issue 3879 is open; validity ends if the repo access is granted.",
-     "next_step": "Maintainers decide on issue 3879 (grant HF access via token or skip the notebook); masking Request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 45728485912,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/45728485912",
-     "outcome": "none",
-     "prior_feedback": "Memory notes from 2026-11-24 and 2026-11-25 reached the same none outcome; issue 3879 is still open and unreviewed, so nothing is validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/45753767900",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 9 configs because the CI runner has no access or token; same cause as open issue 3879.",
-     "self_assessment": "Supported by the log (401 GatedRepoError on the same repo) and tracked issue 3879; no fix attempted and none appropriate. Collector alias coverage to 3879 is still missing."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b0a2bc9-5c4b5cd40ba4c00356cf7e87;47156573-afbd-41a4-9358-5725ba8614e7) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
-   "investigations": 5,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b0cd10d-59521d2403bb94be1b2a6f6e;50efad4c-0140-491b-b395-7a16cbcdf773) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
+   "investigations": 6,
    "kind": "error",
-   "last_seen": "2026-11-28",
+   "last_seen": "2026-11-30",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
