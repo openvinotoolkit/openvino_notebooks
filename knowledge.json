@@ -653,6 +653,37 @@
     "notebooks/vjepa-2.1/vjepa2-video-embeddings.ipynb"
    ]
   },
+  "6c787cc69cfd": {
+   "attempts": [
+    {
+     "action": "Covered by the shared issue filed under primary signature d58898027fa5 (related signature listed).",
+     "applied_learning": "Applied upstream-host correlation lesson; one outcome for the shared cause.",
+     "confidence": "medium",
+     "date": "2026-12-01",
+     "dead_ends": "Hardening patch without response evidence would not fix a CDN-side failure.",
+     "lesson": "Raise_for_status-style helpers that hide the HTTP status make GitHub asset failures undiagnosable; log status in helper before concluding cause.",
+     "next_step": "See shared issue: rerun, then log status code and consider hosting the image in-repo.",
+     "nightly_run_id": 46546517520,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46546517520",
+     "outcome": "issue",
+     "prior_feedback": "none validated; see issue 3889 for the same URL family on GPU runners.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46582259135",
+     "root_cause": "gemma4 load_image got non-200 or empty body from the GitHub asset URL on all 4 configs the same night as groups d58898027fa5 and 8dca7088d0f8; status code not logged. Unverified.",
+     "self_assessment": "Supported: passed previous nights, fails on all 4 configs; not verified: status code."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "FileNotFoundError",
+   "first_seen": "2026-12-01",
+   "headline": "FileNotFoundError: Could not retrieve image from URL: https://github.com/openvinotoolkit/openvino_notebooks/assets/29454499/d5fbbd1a-d484-415c-88cb-9986625b7b11",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-01",
+   "notebooks": [
+    "notebooks/gemma4/gemma4.ipynb"
+   ]
+  },
   "6e2e945195ed": {
    "attempts": [
     {
@@ -837,6 +868,37 @@
    "last_seen": "2026-11-23",
    "notebooks": [
     "notebooks/qwen-image-2.1/qwen-image-2.1.ipynb"
+   ]
+  },
+  "8dca7088d0f8": {
+   "attempts": [
+    {
+     "action": "Filed a separate issue; the asset URL and failing helper differ from groups d58898027fa5 and 6c787cc69cfd, so only a possible upstream-host link is noted.",
+     "applied_learning": "Applied upstream-host correlation but kept it separate: different URL form and error, so shared remedy not demonstrated.",
+     "confidence": "medium",
+     "date": "2026-12-01",
+     "dead_ends": "Notebook cannot fix a 403 from the CDN; signed URL expiry is 300s, so retry is the only local mitigation.",
+     "lesson": "A 403 from github-production-user-asset S3 on one night across Windows jobs suggests throttling; count recurrences before editing notebooks.",
+     "next_step": "See shared issue: rerun; if recurring add retry or host assets in repo.",
+     "nightly_run_id": 46546517520,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46546517520",
+     "outcome": "issue",
+     "prior_feedback": "none validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46582259135",
+     "root_cause": "glm-ocr download_example_assets got 403 from the signed S3 redirect host for github.com/user-attachments/assets on both Windows configs; same night as other GitHub asset failures; likely transient or throttling, unverified.",
+     "self_assessment": "Supported: 403 on S3 host in log, passed prior nights. Not verified: cause of the 403."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "Exception",
+   "first_seen": "2026-12-01",
+   "headline": "Exception: 403 Client Error: Forbidden for url: https://github-production-user-asset-6210df.s3.amazonaws.com/91237924/585170821-fda2c6f6-bbba-4ece-b90b-c42bca60e525.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20261201%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261\u2026",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-01",
+   "notebooks": [
+    "notebooks/glm-ocr/glm-ocr.ipynb"
    ]
   },
   "914658e40a8d": {
@@ -1267,6 +1329,40 @@
     "notebooks/cosyvoice3-tts/cosyvoice3-tts.ipynb"
    ]
   },
+  "d58898027fa5": {
+   "attempts": [
+    {
+     "action": "Filed one shared issue for d58898027fa5 and 6c787cc69cfd (same asset URL, same night) with all notebook/config pairs.",
+     "applied_learning": "Applied lesson to correlate by upstream resource: groups 1 and 2 share the exact URL and night, so one issue; group 3 uses a different URL and a separate ticket.",
+     "confidence": "medium",
+     "date": "2026-12-01",
+     "dead_ends": "Probing the URL from the agent sandbox failed (no egress); a status-check hardening patch would not make the notebooks pass and the response body is not in the logs.",
+     "lesson": "When several signatures share a GitHub asset URL and start the same night, treat as one upstream incident; first collect response status/content-type; applies until a notebook logs it. Unverified cause.",
+     "next_step": "Rerun the notebooks; if it recurs, host the sample image in the repo or storage.openvinotoolkit.org and use notebook_utils.download_file with raise_for_status and logging of status/content-type.",
+     "nightly_run_id": 46546517520,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46546517520",
+     "outcome": "issue",
+     "prior_feedback": "Issue 3889 (sig 5b12bfcacbb0) same symptom on GPU runners, open with no maintainer response; feedback self_improvements were all empty so nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46582259135",
+     "root_cause": "Probably a one-night non-image or error response from the GitHub asset redirect (github.com/.../assets/... to signed S3 URL); notebooks feed response bytes to PIL without logging status. Unverified.",
+     "self_assessment": "Supported: all 7 pairs passed the last 3 nights and fail on the same URL family tonight. Unverified: actual response bodies and status codes, since logs omit them and sandbox could not fetch the URL."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "UnidentifiedImageError",
+   "first_seen": "2026-12-01",
+   "headline": "UnidentifiedImageError: cannot identify image file <_io.BytesIO object at 0x7f18cf946070>",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-01",
+   "notebooks": [
+    "notebooks/glm4.1-v-thinking/glm4.1-v-thinking.ipynb",
+    "notebooks/minicpm-v-multimodal-chatbot/minicpm-v-multimodal-chatbot.ipynb",
+    "notebooks/smoldocling/smoldocling.ipynb",
+    "notebooks/smolvlm2/smolvlm2.ipynb"
+   ]
+  },
   "db0467f22081": {
    "attempts": [
     {
@@ -1293,6 +1389,37 @@
    "notebooks": [
     "notebooks/async-api/async-api.ipynb",
     "notebooks/omnivoice/omnivoice.ipynb"
+   ]
+  },
+  "de4825d5f00a": {
+   "attempts": [
+    {
+     "action": "Filed an issue marked suspected-transient; no code change.",
+     "applied_learning": "Applied lesson that single-night Windows network failures are transient candidates and need a repeat before a patch.",
+     "confidence": "medium",
+     "date": "2026-12-01",
+     "dead_ends": "A retry wrapper in the notebook was not attempted: single occurrence, not reproducible, huggingface_hub already resumes on retry only when re-invoked.",
+     "lesson": "For single-night IncompleteRead during large HF downloads, wait for a second occurrence before adding retries; applies to Windows runners; cause unverified.",
+     "next_step": "Watch for recurrence; if repeated, wrap snapshot_download in a retry in the notebook or shared helper.",
+     "nightly_run_id": 46546517520,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46546517520",
+     "outcome": "issue",
+     "prior_feedback": "none available for this signature; no earlier notes.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46582259135",
+     "root_cause": "Connection dropped mid-download of a 2.3GB model file from Hugging Face in snapshot_download (OpenVINO/Phi-4-mini-instruct-int4-ov) on windows py3.12; passed previous 2 nights; looks transient, unverified.",
+     "self_assessment": "Supported: IncompleteRead mid-transfer and prior passes. Not verified: runner network state; notebook not executed."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "network",
+   "exception_type": "ChunkedEncodingError",
+   "first_seen": "2026-12-01",
+   "headline": "ChunkedEncodingError: ('Connection broken: IncompleteRead(1253355960 bytes read, 1100130548 more expected)', IncompleteRead(1253355960 bytes read, 1100130548 more expected))",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-01",
+   "notebooks": [
+    "notebooks/llm-agent-rag-llamaindex/llm-agent-rag-llamaindex.ipynb"
    ]
   },
   "e7fc7694f403": {
@@ -1356,6 +1483,22 @@
   "f5a035f89961": {
    "attempts": [
     {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the Request ID changes the signature.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name.",
+     "confidence": "high",
+     "date": "2026-12-01",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 46546517520,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46546517520",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-11-30 reached the same none outcome; issue 3879 still open, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46582259135",
+     "root_cause": "snapshot_download of gated HF repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
+     "self_assessment": "Supported by 401 GatedRepoError on same repo and 5 nights of history; no fix attempted."
+    },
+    {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the Request ID changes the signature each night.",
      "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate; current group.md shows the same repo and 401.",
      "confidence": "high",
@@ -1386,32 +1529,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46107623793",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because the CI runner has no authorized token; same repo-level cause as open issue 3879.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and the issue 3879 body. Issue 3879 was filed for the iGPU config only but the cause is repo-level; no fix attempted, collector alias coverage still missing."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; only the Request ID in the signature changes each night.",
-     "applied_learning": "Applied the memory lesson to alias by repository name to issue 3879 instead of filing a duplicate; re-read issue 3879 and the current log shows the same repo and 401.",
-     "confidence": "high",
-     "date": "2026-11-27",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted.",
-     "next_step": "Maintainers decide on issue 3879 (grant HF access with HF_TOKEN or skip the notebook); masking Request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 45916583421,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/45916583421",
-     "outcome": "none",
-     "prior_feedback": "Memory notes from 2026-11-24 to 2026-11-26 reached the same none outcome; issue 3879 is still open with no maintainer response, so nothing is validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/45934031801",
-     "root_cause": "snapshot_download of the gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because the CI runner has no authorized token; same cause as open issue 3879.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and issue 3879 body. Issue 3879 was filed for the iGPU config only but the cause is repo-level; no fix attempted."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b0cd10d-59521d2403bb94be1b2a6f6e;50efad4c-0140-491b-b395-7a16cbcdf773) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
-   "investigations": 6,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b0e2606-70648512517aa5882eb712f9;2ccdaca4-9f87-4074-905e-174ff65acd41) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
+   "investigations": 7,
    "kind": "error",
-   "last_seen": "2026-11-30",
+   "last_seen": "2026-12-01",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
