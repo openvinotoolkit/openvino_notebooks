@@ -55,8 +55,38 @@ DECODE_HEADS_NAME = "openvino_decode_heads.xml"  # dit_proj + stop_pred
 DIT_ESTIMATOR_NAME = "openvino_dit_estimator.xml"
 AUDIO_VAE_ENCODER_NAME = "openvino_audio_vae_encoder.xml"
 AUDIO_VAE_DECODER_NAME = "openvino_audio_vae_decoder.xml"
+FUSED_SOLVER_NAME = "openvino_fused_solver.xml"  # whole CFG Euler loop, fixed steps/CFG
+
+FUSED_SOLVER_STEPS = 10
+FUSED_SOLVER_CFG = 2.0
+# Latent widths decoded by streaming (1-4 patches of 4 frames); each gets a static-shape VAE graph.
+VAE_STREAM_WIDTHS = (4, 8, 12, 16)
 
 core = ov.Core()
+
+
+def save_fp16_keep_rope(ov_model: ov.Model, path):
+    """Save with FP16 weights but keep RoPE sin/cos tables in FP32.
+
+    FP16-rounded position tables noticeably shift the generated audio; the tables are small.
+    """
+    from openvino._offline_transformations import compress_model_transformation
+
+    rope_suffixes = ("rope_emb.sin_cached", "rope_emb.cos_cached")
+    keep = {
+        op.get_friendly_name(): op.get_data().copy()
+        for op in ov_model.get_ops()
+        if op.get_type_name() == "Constant" and op.get_element_type() == ov.Type.f32 and op.get_friendly_name().endswith(rope_suffixes)
+    }
+    compress_model_transformation(ov_model)
+    for op in ov_model.get_ops():
+        name = op.get_friendly_name().removesuffix("_compressed")
+        if op.get_type_name() == "Constant" and name in keep and op.get_element_type() == ov.Type.f16:
+            replacement = opset13.constant(keep[name])
+            replacement.set_friendly_name(name)
+            ov.utils.replace_node(op, replacement)
+    ov_model.validate_nodes_and_infer_types()
+    ov.save_model(ov_model, path, compress_to_fp16=False)
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -319,13 +349,35 @@ if TORCH_AVAILABLE:
                 x = layer(x)
             return x
 
+    # ------------------------------------------------------------------
+    class FusedSolverWrapper(nn.Module):
+        """Complete CFG Euler solver (all diffusion steps + CFG-zero-star) as one graph.
+
+        The traced graph unrolls len(schedule) - 1 steps, so the step count is fixed at conversion.
+        """
+
+        def __init__(self, feat_decoder, cfg_value):
+            super().__init__()
+            self.decoder = feat_decoder
+            self.cfg_value = cfg_value
+
+        def forward(self, noise, schedule, conditioning, previous_features):
+            return self.decoder.solve_euler(
+                x=noise,
+                t_span=schedule,
+                mu=conditioning,
+                cond=previous_features,
+                cfg_value=self.cfg_value,
+                use_cfg_zero_star=True,
+            )
+
 
 # ═══════════════════════════════════════════════════════════════════════════
 # Part 3 — Conversion function
 # ═══════════════════════════════════════════════════════════════════════════
 
 
-def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=None):
+def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=None, optimize: bool = True):
     """Convert all VoxCPM2 sub-models to OpenVINO IR.
 
     Args:
@@ -333,6 +385,9 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
                      model.safetensors, audiovae.pth / audiovae.safetensors).
         output_dir : directory where .xml/.bin files will be saved.
         quantization_config : optional nncf config dict for LM weight compression.
+                     With ``optimize=True`` it defaults to INT8 asymmetric weight-only.
+        optimize : apply the optimized design: INT8 weight-only LMs, a fused INT8
+                   diffusion solver, FP32 RoPE tables and an FP32 audio encoder.
     """
     if not TORCH_AVAILABLE:
         raise RuntimeError("PyTorch is required for model conversion")
@@ -341,6 +396,11 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
     model_path = Path(model_path)
     output_dir = Path(output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
+    if optimize and quantization_config is None:
+        if NNCF_AVAILABLE:
+            quantization_config = {"mode": nncf.CompressWeightsMode.INT8_ASYM}
+        else:
+            print("⚠️ nncf is not installed, LM weights stay FP16")
 
     # Check if already converted
     all_xml = [
@@ -352,7 +412,7 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
         DIT_ESTIMATOR_NAME,
         AUDIO_VAE_ENCODER_NAME,
         AUDIO_VAE_DECODER_NAME,
-    ]
+    ] + ([FUSED_SOLVER_NAME] if optimize else [])
     if all((output_dir / x).exists() for x in all_xml):
         print(f"✅ All models already converted in {output_dir}")
         return
@@ -391,7 +451,7 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
     _convert_embed_tokens(model, output_dir)
 
     # ── 2. feat_encoder (+ enc_to_lm_proj) ───────────────────────────
-    _convert_feat_encoder(model, output_dir)
+    _convert_feat_encoder(model, output_dir, optimize)
 
     # ── 3. base_lm + fsq (stateful) ──────────────────────────────────
     _convert_base_lm(model, output_dir, quantization_config)
@@ -406,10 +466,14 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
     _convert_dit_estimator(model, output_dir)
 
     # ── 7. audio_vae_encoder ──────────────────────────────────────────
-    _convert_audio_vae_encoder(model, output_dir)
+    _convert_audio_vae_encoder(model, output_dir, optimize)
 
     # ── 8. audio_vae_decoder ──────────────────────────────────────────
     _convert_audio_vae_decoder(model, output_dir)
+
+    # ── 9. fused diffusion solver (optimized design) ─────────────────
+    if optimize:
+        _convert_fused_solver(model, output_dir)
 
     del model
     gc.collect()
@@ -437,7 +501,7 @@ def _convert_embed_tokens(model, output_dir):
     print(f"  ✅ embed_tokens done")
 
 
-def _convert_feat_encoder(model, output_dir):
+def _convert_feat_encoder(model, output_dir, keep_rope_fp32=True):
     path = output_dir / FEAT_ENCODER_NAME
     if path.exists():
         print(f"  ✓ {FEAT_ENCODER_NAME} exists, skip")
@@ -456,7 +520,10 @@ def _convert_feat_encoder(model, output_dir):
     )
     ov_model.inputs[0].get_tensor().set_names({"audio_features"})
     ov_model.outputs[0].get_tensor().set_names({"encoded"})
-    ov.save_model(ov_model, path)
+    if keep_rope_fp32:
+        save_fp16_keep_rope(ov_model, path)
+    else:
+        ov.save_model(ov_model, path)
     del ov_model
     cleanup_torchscript_cache()
     gc.collect()
@@ -522,8 +589,10 @@ def _convert_base_lm(model, output_dir, quant_config):
         print(f"  ⌛ Compressing base_lm weights …")
         ov_model = nncf.compress_weights(ov_model, **quant_config)
         print(f"  ✅ base_lm weights compressed")
-
-    ov.save_model(ov_model, out_path)
+        # Remaining non-weight constants (incl. RoPE tables) stay FP32.
+        ov.save_model(ov_model, out_path, compress_to_fp16=False)
+    else:
+        save_fp16_keep_rope(ov_model, out_path)
     del ov_model
     cleanup_torchscript_cache()
     gc.collect()
@@ -568,8 +637,9 @@ def _convert_residual_lm(model, output_dir, quant_config):
         print(f"  ⌛ Compressing residual_lm weights …")
         ov_model = nncf.compress_weights(ov_model, **quant_config)
         print(f"  ✅ residual_lm weights compressed")
-
-    ov.save_model(ov_model, out_path)
+        ov.save_model(ov_model, out_path, compress_to_fp16=False)
+    else:
+        ov.save_model(ov_model, out_path)
     del ov_model
     cleanup_torchscript_cache()
     gc.collect()
@@ -650,7 +720,7 @@ def _convert_dit_estimator(model, output_dir):
     print(f"  ✅ dit_estimator done")
 
 
-def _convert_audio_vae_encoder(model, output_dir):
+def _convert_audio_vae_encoder(model, output_dir, keep_fp32=True):
     path = output_dir / AUDIO_VAE_ENCODER_NAME
     if path.exists():
         print(f"  ✓ {AUDIO_VAE_ENCODER_NAME} exists, skip")
@@ -666,7 +736,8 @@ def _convert_audio_vae_encoder(model, output_dir):
     ov_model = ov.convert_model(wrapper, example_input=example, input=[ov.PartialShape([1, 1, -1])])
     ov_model.inputs[0].get_tensor().set_names({"audio"})
     ov_model.outputs[0].get_tensor().set_names({"latent"})
-    ov.save_model(ov_model, path)
+    # FP16 encoder weights reduce reference-voice similarity; it runs once per cloning request.
+    ov.save_model(ov_model, path, compress_to_fp16=not keep_fp32)
     del ov_model
     cleanup_torchscript_cache()
     gc.collect()
@@ -710,6 +781,40 @@ def _convert_audio_vae_decoder(model, output_dir):
     print(f"  ✅ audio_vae_decoder done")
 
 
+def _convert_fused_solver(model, output_dir):
+    """Convert the full 10-step CFG Euler solver to one graph with INT8 weight-only compression.
+
+    One call per audio patch replaces 9 estimator calls plus the NumPy CFG/Euler math.
+    """
+    path = output_dir / FUSED_SOLVER_NAME
+    if path.exists():
+        print(f"  ✓ {FUSED_SOLVER_NAME} exists, skip")
+        return
+    print(f"  ⌛ Converting fused diffusion solver …")
+    D = model.feat_dim
+    P = model.patch_size
+    H_lm = model.config.lm_config.hidden_size
+    wrapper = FusedSolverWrapper(model.feat_decoder, FUSED_SOLVER_CFG).eval()
+    schedule = np.linspace(1.0, 0.0, FUSED_SOLVER_STEPS + 1, dtype=np.float32)
+    schedule = schedule + (np.cos(np.pi / 2 * schedule) - 1.0 + schedule)
+    example = (torch.randn(1, D, P), torch.from_numpy(schedule), torch.randn(1, H_lm), torch.randn(1, D, P))
+    with torch.no_grad():
+        ov_model = ov.convert_model(wrapper, example_input=example, input=[ov.PartialShape(list(t.shape)) for t in example])
+    for inp, name in zip(ov_model.inputs, ["noise", "schedule", "conditioning", "previous_features"]):
+        inp.get_tensor().set_names({name})
+    ov_model.outputs[0].get_tensor().set_names({"features"})
+    if NNCF_AVAILABLE:
+        ov_model = nncf.compress_weights(ov_model, mode=nncf.CompressWeightsMode.INT8_SYM)
+        # Converted from FP32, so positional constants stay FP32.
+        ov.save_model(ov_model, path, compress_to_fp16=False)
+    else:
+        save_fp16_keep_rope(ov_model, path)
+    del ov_model
+    cleanup_torchscript_cache()
+    gc.collect()
+    print(f"  ✅ fused diffusion solver done")
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Part 4 — OpenVINO inference pipeline (no PyTorch dependency)
 # ═══════════════════════════════════════════════════════════════════════════
@@ -722,9 +827,12 @@ class OVVoxCPM2Model:
     OpenVINO IR files, tokenizer, and config.json.
     """
 
-    def __init__(self, model_dir: str, device: str = "CPU"):
+    def __init__(self, model_dir: str, device: str = "CPU", cache_dir: Optional[str] = None):
         self.model_dir = Path(model_dir)
         self.device = device
+        if cache_dir:
+            # Reuse compiled kernels across runs; the first load populates the cache.
+            core.set_property({"CACHE_DIR": str(cache_dir)})
 
         # Load config
         with open(self.model_dir / "config.json") as f:
@@ -768,32 +876,51 @@ class OVVoxCPM2Model:
     def _load_models(self):
         d = self.device
         md = self.model_dir
+        config = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1"}
+        if "GPU" in d:
+            config["INFERENCE_PRECISION_HINT"] = "f16"
 
-        self._embed_tokens = core.compile_model(md / EMBED_TOKENS_NAME, d)
-        self._feat_encoder = core.compile_model(md / FEAT_ENCODER_NAME, d)
-        self._decode_heads = core.compile_model(md / DECODE_HEADS_NAME, d)
-        self._dit_est = core.compile_model(md / DIT_ESTIMATOR_NAME, d)
-        self._vae_enc = core.compile_model(md / AUDIO_VAE_ENCODER_NAME, d)
-        self._vae_dec = core.compile_model(md / AUDIO_VAE_DECODER_NAME, d)
+        self._embed_tokens = core.compile_model(md / EMBED_TOKENS_NAME, d, config)
+        self._feat_encoder = core.compile_model(md / FEAT_ENCODER_NAME, d, config)
+        self._decode_heads = core.compile_model(md / DECODE_HEADS_NAME, d, config)
+        self._dit_est = core.compile_model(md / DIT_ESTIMATOR_NAME, d, config)
+        self._vae_enc = core.compile_model(md / AUDIO_VAE_ENCODER_NAME, d, {**config, "INFERENCE_PRECISION_HINT": "f32"})
+        self._vae_dec = core.compile_model(md / AUDIO_VAE_DECODER_NAME, d, config)
+
+        # Static-shape VAE decoders for the streaming window widths: faster kernels than the dynamic graph.
+        self._vae_static = {}
+        for width in VAE_STREAM_WIDTHS:
+            vae = core.read_model(md / AUDIO_VAE_DECODER_NAME)
+            vae.reshape({"latent": [1, self.feat_dim, width]})
+            self._vae_static[width] = core.compile_model(vae, d, config)
+        self._vae_requests = {width: compiled.create_infer_request() for width, compiled in self._vae_static.items()}
+        self._vae_dynamic_request = self._vae_dec.create_infer_request()
+
+        # Fused CFG solver (optional): one call per patch instead of 9 estimator calls.
+        self._fused_solver = None
+        if (md / FUSED_SOLVER_NAME).exists():
+            self._fused_solver = core.compile_model(md / FUSED_SOLVER_NAME, d, config).create_infer_request()
 
         # Stateful LMs — need InferRequest for KV-cache management
-        self._base_lm_compiled = core.compile_model(md / BASE_LM_NAME, d)
+        self._base_lm_compiled = core.compile_model(md / BASE_LM_NAME, d, config)
         self._base_lm = self._base_lm_compiled.create_infer_request()
         self._base_lm_n_out = len(self._base_lm_compiled.outputs)
-        self._residual_lm_compiled = core.compile_model(md / RESIDUAL_LM_NAME, d)
+        self._residual_lm_compiled = core.compile_model(md / RESIDUAL_LM_NAME, d, config)
         self._residual_lm = self._residual_lm_compiled.create_infer_request()
         self._residual_lm_n_out = len(self._residual_lm_compiled.outputs)
 
+    @staticmethod
+    def _stateful_inputs(inputs_embeds, attention_mask, position_ids):
+        return {
+            "inputs_embeds": inputs_embeds.astype(np.float32),
+            "attention_mask": attention_mask,
+            "position_ids": position_ids,
+            "beam_idx": np.array([0], dtype=np.int32),
+        }
+
     def _infer_stateful(self, request, inputs_embeds, attention_mask, position_ids, n_out=1):
         """Run inference on a stateful LM model, returns list of output numpy arrays."""
-        request.infer(
-            {
-                "inputs_embeds": inputs_embeds.astype(np.float32),
-                "attention_mask": attention_mask,
-                "position_ids": position_ids,
-                "beam_idx": np.array([0], dtype=np.int32),
-            }
-        )
+        request.infer(self._stateful_inputs(inputs_embeds, attention_mask, position_ids))
         return [request.get_output_tensor(i).data.copy() for i in range(n_out)]
 
     # ── Tokenizer ─────────────────────────────────────────────────────
@@ -843,10 +970,14 @@ class OVVoxCPM2Model:
         latent = latent[:, : T_patch * P].reshape(D, T_patch, P).transpose(1, 2, 0)
         return latent  # [T_patch, P, D]
 
+    def _vae_request(self, width):
+        return self._vae_requests.get(width, self._vae_dynamic_request)
+
     def decode_latent(self, latent: np.ndarray) -> np.ndarray:
         """Decode VAE latent [1, D, T] → audio waveform [1, 1, audio_len]."""
-        audio = self._vae_dec({"latent": latent.astype(np.float32), "sr_idx": self._sr_idx})[0]
-        return audio
+        request = self._vae_request(latent.shape[-1])
+        request.infer({"latent": latent.astype(np.float32), "sr_idx": self._sr_idx})
+        return request.get_output_tensor(0).data.copy()
 
     # ── CFM Euler solver ──────────────────────────────────────────────
 
@@ -865,6 +996,17 @@ class OVVoxCPM2Model:
         t_span = np.linspace(1.0, 0.0, n_timesteps + 1, dtype=np.float32)
         sway = 1.0
         t_span = t_span + sway * (np.cos(np.pi / 2 * t_span) - 1.0 + t_span)
+
+        if self._fused_solver is not None and B == 1 and n_timesteps == FUSED_SOLVER_STEPS and cfg_value == FUSED_SOLVER_CFG:
+            self._fused_solver.infer(
+                {
+                    "noise": z,
+                    "schedule": t_span.astype(np.float32),
+                    "conditioning": mu.astype(np.float32),
+                    "previous_features": cond.astype(np.float32),
+                }
+            )
+            return self._fused_solver.get_output_tensor(0).data.copy()
 
         x = z.copy()
         t = float(t_span[0])
@@ -941,14 +1083,18 @@ class OVVoxCPM2Model:
         cfg_value: float = 2.0,
         streaming: bool = False,
         streaming_prefix_len: int = 4,
+        decode_audio: bool = False,
     ):
         """Core autoregressive generation loop.
 
         All inputs shape [1, seq_len, …].
         When streaming=False, returns (latent_pred, pred_feats, context_len).
-        When streaming=True, yields (latent_chunk, pred_feats, context_len) per step.
+        When streaming=True, yields (latent_chunk, pred_feats, context_len) per step,
+        or the decoded audio chunk if ``decode_audio=True``. In that mode the VAE decode
+        runs asynchronously while the next base LM step is queued.
         """
         _, T, P, D = audio_feat.shape
+        decode_patch_len = self.patch_size * self.decode_chunk_size
 
         # 1. Encode audio features
         feat_embed = self._feat_encoder({"audio_features": audio_feat})[0]  # [1, T, H]
@@ -1028,29 +1174,51 @@ class OVVoxCPM2Model:
             prefix_feat_cond = pred_feat  # [1, P, D]
 
             # Streaming: yield sliding window of last prefix_len patches
+            vae_request = None
             if streaming:
                 chunk_feats = pred_feat_seq[-streaming_prefix_len:]
                 chunk = np.concatenate(chunk_feats, axis=1)  # [1, N, P, D]
                 latent_chunk = chunk.transpose(0, 3, 1, 2).reshape(1, D, -1)
-                yield latent_chunk, pred_feat_seq, context_len
+                if decode_audio:
+                    vae_request = self._vae_request(latent_chunk.shape[-1])
+                    vae_request.start_async({"latent": latent_chunk.astype(np.float32), "sr_idx": self._sr_idx})
+                else:
+                    yield latent_chunk, pred_feat_seq, context_len
                 # Trim history to keep sliding window
                 if len(pred_feat_seq) > streaming_prefix_len:
                     pred_feat_seq = pred_feat_seq[-streaming_prefix_len:]
 
+            stop = i > min_len and np.argmax(stop_logits[0]) == 1
+            attn_decode = np.ones([1, position + 1], dtype=np.int64)
+            pos_decode = np.array([[position]], dtype=np.int64)
+
+            if vae_request is not None:
+                if not stop:
+                    self._base_lm.start_async(self._stateful_inputs(curr_embed[:, 0:1, :], attn_decode, pos_decode))
+                vae_request.wait()
+                try:
+                    yield vae_request.get_output_tensor(0).data[..., -decode_patch_len:].squeeze().copy()
+                except GeneratorExit:
+                    if not stop:
+                        self._base_lm.wait()
+                    raise
+
             # Stop check
-            if i > min_len and np.argmax(stop_logits[0]) == 1:
+            if stop:
                 break
 
             # Base LM decode step (returns [raw, fsq])
-            attn_decode = np.ones([1, position + 1], dtype=np.int64)
-            pos_decode = np.array([[position]], dtype=np.int64)
-            base_dec = self._infer_stateful(
-                self._base_lm,
-                curr_embed[:, 0:1, :],
-                attn_decode,
-                pos_decode,
-                n_out=self._base_lm_n_out,
-            )
+            if vae_request is not None:
+                self._base_lm.wait()
+                base_dec = [self._base_lm.get_output_tensor(k).data.copy() for k in range(self._base_lm_n_out)]
+            else:
+                base_dec = self._infer_stateful(
+                    self._base_lm,
+                    curr_embed[:, 0:1, :],
+                    attn_decode,
+                    pos_decode,
+                    n_out=self._base_lm_n_out,
+                )
             lm_hidden = base_dec[1]  # use FSQ'd output
 
             # Residual LM decode step (takes [1, 1, 2*H] concatenated)
@@ -1227,9 +1395,7 @@ class OVVoxCPM2Model:
             prompt_text,
         )
 
-        decode_patch_len = self.patch_size * self.decode_chunk_size
-
-        for latent_chunk, _, _ctx in self._inference(
+        for audio in self._inference(
             text_token,
             text_mask,
             audio_feat,
@@ -1240,7 +1406,6 @@ class OVVoxCPM2Model:
             cfg_value=cfg_value,
             streaming=True,
             streaming_prefix_len=streaming_prefix_len,
+            decode_audio=True,
         ):
-            audio = self.decode_latent(latent_chunk)  # [1, 1, audio_len]
-            audio = audio[..., -decode_patch_len:]  # last chunk only
-            yield audio.squeeze()
+            yield audio
