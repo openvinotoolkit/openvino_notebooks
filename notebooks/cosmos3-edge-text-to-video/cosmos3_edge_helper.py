@@ -26,6 +26,15 @@ TEXT_INPUT_NAMES = ("input_ids", "text_cos", "text_sin")
 T2V_INPUT_NAMES = ("vision_latents", *TEXT_INPUT_NAMES, "text_mask", "gen_cos", "gen_sin")
 # The denoiser timestep embedding (time_proj, time_embedder and the add into the tokens) is 14 operations.
 TIME_EMBEDDING_OPS = 14
+# rt_info key of the fused generator IR that records the number of denoising steps folded into it
+FUSED_STEPS_RT_INFO = ["cosmos3_edge", "fused_steps"]
+# Traced names of the additions of the precomputed timestep embeddings in the four-step fused graph
+FUSED_TIME_ADDS = (
+    "__module.denoiser/aten::add/Add_2",
+    "__module.denoiser/aten::add/Add_126",
+    "__module.denoiser/aten::add/Add_251",
+    "__module.denoiser/aten::add/Add_377",
+)
 DENOISER_INPUT_NAMES = (
     "vision_latents",
     "timestep",
@@ -429,7 +438,12 @@ class VAEDecoder(nn.Module):
 
 
 def f16_text_kv(model: ov.Model) -> ov.Model:
-    """Pass text K/V between the text encoder and the denoiser in f16, the precision both models compute in."""
+    """
+    Pass text K/V between the text encoder and the denoiser as f16 tensors.
+
+    The GPU denoiser computes in f16, so this skips a conversion to f32 and back. When a model runs in f32 (the text
+    encoder in "balanced" mode, both models in "reference" mode or on CPU), K/V are rounded to f16 at the hand-over.
+    """
     from openvino.preprocess import PrePostProcessor
 
     ppp = PrePostProcessor(model)
@@ -484,18 +498,27 @@ def write_timestep_embedding_f32(source_path: str | Path, target_path: str | Pat
     return marked
 
 
-def write_fused_balanced_ir(source_path: str | Path, target_path: str | Path) -> tuple[int, int]:
-    """Mark the fused text tower and four timestep additions as precision-sensitive, sharing the source weights."""
+def set_fused_steps(model: ov.Model, steps: int) -> None:
+    """Record the number of denoising steps folded into a fused generator IR."""
+    model.set_rt_info(str(steps), FUSED_STEPS_RT_INFO)
+
+
+def get_fused_steps(model: ov.Model) -> int:
+    """Number of denoising steps folded into a fused generator IR; raises for IRs exported without it."""
+    if not model.has_rt_info(FUSED_STEPS_RT_INFO):
+        raise RuntimeError("The fused generator IR does not record its number of steps; delete it and run the conversion again")
+    return int(model.get_rt_info(FUSED_STEPS_RT_INFO).astype(str))
+
+
+def write_fused_balanced_ir(source_path: str | Path, target_path: str | Path, steps: int) -> tuple[int, int]:
+    """Mark the fused text tower and the timestep additions as precision-sensitive, sharing the source weights."""
     import os
     import shutil
     import xml.etree.ElementTree as ET
 
-    time_adds = {
-        "__module.denoiser/aten::add/Add_2",
-        "__module.denoiser/aten::add/Add_126",
-        "__module.denoiser/aten::add/Add_251",
-        "__module.denoiser/aten::add/Add_377",
-    }
+    if steps != len(FUSED_TIME_ADDS):
+        raise ValueError(f"Precision markers are defined for a {len(FUSED_TIME_ADDS)}-step fused graph, got {steps} steps")
+    time_adds = set(FUSED_TIME_ADDS)
     source_path, target_path = Path(source_path), Path(target_path)
     tree = ET.parse(source_path)
     marked_text = marked_time = 0
