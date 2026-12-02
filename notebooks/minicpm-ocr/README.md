@@ -26,6 +26,6 @@ For further details, please refer to [Installation Guide](../../README.md).
 
 ⚠️ **EXPERIMENTAL NOTEBOOK**
 
-This notebook demonstrates a model that has not been fully validated with OpenVINO. It uses Optimum Intel from the main branch, Transformers 5.21.0 and nightly OpenVINO builds. It may be fully supported and validated in the future.
+This notebook demonstrates a model that has not been fully validated with OpenVINO. It uses Optimum Intel >= 2.3.0, Transformers 5.21.0, and OpenVINO >= 2026.5.0 packages. It may be fully supported and validated in the future.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/minicpm-ocr/README.md" />
