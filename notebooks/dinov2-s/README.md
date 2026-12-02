@@ -19,9 +19,10 @@ The notebook does the following:
    into `data/` and calibrate the quantizers (MIXED preset, transformer-aware, target device
    following the selected device). A **weights-only INT8** variant (`nncf.compress_weights`, no
    calibration data) is built alongside it for comparison.
-4. Runs inference on the selected device (Intel GPU if present, else CPU) and visualizes the dense
-   features as **PCA-RGB**, **KMeans segmentation** and a per-patch **cosine-similarity** map
-   against the PyTorch reference.
+4. Runs inference on the selected device (any OpenVINO device in the dropdown — Intel GPU by
+   default, CPU or NPU also supported; on NPU the FP32 IR is skipped, as that plugin has no f32
+   inference precision) and visualizes the dense features as **PCA-RGB**, **KMeans segmentation**
+   and a per-patch **cosine-similarity** map against the PyTorch reference.
 5. Evaluates each precision with **cosine similarity, MSE and MAE**, plus a median-latency
    benchmark per engine (PyTorch on CPU and, with an XPU build of torch, on the Intel GPU).
 
@@ -87,5 +88,8 @@ active kernel with `%pip`. For general environment setup, please refer to
 
 The [`facebook/dinov2-small`](https://huggingface.co/facebook/dinov2-small) repository on the
 Hugging Face Hub is **public**: no token or license acceptance is needed before the first run.
+The inline architecture code in the notebook is ported from
+[DINOv2](https://github.com/facebookresearch/dinov2) (Apache-2.0); both the code and the weights
+are Apache-2.0 and recorded in `licensing/third-party-programs.txt`.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/dinov2-s/README.md" />
