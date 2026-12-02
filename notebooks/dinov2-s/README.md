@@ -15,7 +15,7 @@ The notebook does the following:
    graph passes: split Q/K/V projections, approximate-form GELU and native half-precision compute
    (an FP16 graph with zero Convert nodes).
 3. Quantizes the FP16 IR to **INT8** with **NNCF post-training quantization (PTQ)** — 128 COCO
-   images (CC-BY-4.0, the `coco128` subset other notebooks of this repository use) are downloaded
+   images (the `coco128` subset other notebooks of this repository use) are downloaded
    into `data/` and calibrate the quantizers (MIXED preset, transformer-aware, target device
    following the selected device). A **weights-only INT8** variant (`nncf.compress_weights`, no
    calibration data) is built alongside it for comparison.
@@ -26,7 +26,8 @@ The notebook does the following:
    benchmark per engine (PyTorch on CPU and, with an XPU build of torch, on the Intel GPU).
 
 For illustration, the notebook uses a single sample image (`coco.jpg`, a COCO image served from
-this repository's own data bucket, CC-BY-4.0), downloaded once into `data/`. The backbone weights
+this repository's own data bucket; COCO images are published under the Flickr Terms of Use),
+downloaded once into `data/`. The backbone weights
 are the LVD-142M self-supervised checkpoints published by the DINOv2 authors on the Hugging Face
 Hub.
 
@@ -64,7 +65,8 @@ repository's `.gitignore`):
 ## INT8 Calibration Set
 
 PTQ calibrates on up to 128 images from an ImageFolder-style tree. By default the notebook
-downloads the 128-image `coco128` subset (CC-BY-4.0) into `data/`. To calibrate on your own data
+downloads the 128-image `coco128` subset into `data/` (the archive checksum is verified before
+extraction). To calibrate on your own data
 instead, point `CALIB_DIR` in the configuration cell at any ImageFolder-style image tree (one
 folder of images per class).
 
@@ -72,8 +74,9 @@ folder of images per class).
 
 The notebook was validated end-to-end (Run All from a fresh clone with empty caches) on
 Ubuntu 24.04, Python 3.12, OpenVINO 2026.4.1, NNCF 3.4.0 and torch 2.14 (XPU build) on an
-Intel Arc B390 GPU, with the CPU path also exercised. The install cell pins the dependency ranges
-(`openvino>=2025.1,<2027`, `nncf>=2.13,<4`, `torch>=2.4,<3`) to that tested window.
+Intel Arc B390 GPU, with the CPU path also exercised. The install cell declares the dependency
+ranges (`openvino>=2025.1,<2027`, `nncf>=2.13,<4`, `torch>=2.4,<3`); the lower bounds are
+compatibility floors, and the versions listed above are the ones actually tested.
 
 ## Installation Instructions
 
