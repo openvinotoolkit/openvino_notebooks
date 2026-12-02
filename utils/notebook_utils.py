@@ -751,23 +751,24 @@ def viz_result_image(
         else:
             raise TypeError(f"Expected SegmentationMap or list of Labels, got {type(labels).__name__}")
 
-        lines = [
-            Line2D(
-                [0],
-                [0],
-                color=[item / 255 for item in c.tolist()],
-                linewidth=3,
-                linestyle="-",
+        if label_names is not None:
+            lines = [
+                Line2D(
+                    [0],
+                    [0],
+                    color=[item / 255 for item in c.tolist()],
+                    linewidth=3,
+                    linestyle="-",
+                )
+                for c in colors
+            ]
+            ax[0, num_images - 1].legend(
+                lines,
+                label_names,
+                bbox_to_anchor=(1, 1),
+                loc="upper left",
+                prop={"size": 12},
             )
-            for c in colors
-        ]
-        ax[0, num_images - 1].legend(
-            lines,
-            label_names,
-            bbox_to_anchor=(1, 1),
-            loc="upper left",
-            prop={"size": 12},
-        )
     plt.close(fig)
     return fig
 
