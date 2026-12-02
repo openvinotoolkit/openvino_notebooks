@@ -348,6 +348,7 @@ FFN
 FIL
 finetuned
 finetuning
+Flickr
 FireRedTTS
 FLAC
 flac
@@ -1376,3 +1377,13 @@ OmniVoice
 OmniVoice's
 RefCOCO
 Xiaomi
+dinov
+facebook
+ImageFolder
+KMeans
+LVD
+MSE
+PCA
+Quantizes
+SmoothQuant
+XPU
