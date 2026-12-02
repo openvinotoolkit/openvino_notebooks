@@ -2,7 +2,9 @@
 
 import json
 import re
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import numpy as np
 import openvino as ov
@@ -10,6 +12,9 @@ import torch
 import torch.nn.functional as F
 from openvino import opset13 as ops
 from torch import nn
+
+if TYPE_CHECKING:
+    from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
 
 NUM_FRAMES, HEIGHT, WIDTH, FPS = 17, 256, 256, 20.0
 TEMPORAL_COMPRESSION = 4
@@ -19,6 +24,8 @@ LATENT_FRAMES = (NUM_FRAMES - 1) // TEMPORAL_COMPRESSION + 1
 LATENT_SHAPE = (1, 48, LATENT_FRAMES, 16, 16)
 TEXT_INPUT_NAMES = ("input_ids", "text_cos", "text_sin")
 T2V_INPUT_NAMES = ("vision_latents", *TEXT_INPUT_NAMES, "text_mask", "gen_cos", "gen_sin")
+# The denoiser timestep embedding (time_proj, time_embedder and the add into the tokens) is 14 operations.
+TIME_EMBEDDING_OPS = 14
 DENOISER_INPUT_NAMES = (
     "vision_latents",
     "timestep",
@@ -64,7 +71,7 @@ class PromptPreprocessor:
         self.vision_start_id = self.tokenizer.convert_tokens_to_ids("<|vision_start|>")
         self.inv_freq = 1.0 / (config["rope_theta"] ** (torch.arange(0, self.head_dim, 2, dtype=torch.float32) / self.head_dim))
 
-    def _tokenize(self, text):
+    def _tokenize(self, text: str) -> list[int]:
         encoding = self.tokenizer.apply_chat_template(
             [{"role": "user", "content": text}],
             tokenize=True,
@@ -74,7 +81,7 @@ class PromptPreprocessor:
         )
         return list(encoding.input_ids) + [self.eos_token_id, self.vision_start_id]
 
-    def _rotary(self, position_ids):
+    def _rotary(self, position_ids: torch.Tensor) -> tuple[np.ndarray, np.ndarray]:
         frequencies = torch.as_tensor(position_ids, dtype=torch.float32)[:, :, None] * self.inv_freq[None, None, :]
         interleaved = frequencies[0].clone()
         for axis, offset in enumerate((1, 2), start=1):
@@ -83,7 +90,7 @@ class PromptPreprocessor:
         embedding = torch.cat((interleaved, interleaved), dim=-1)
         return embedding.cos().numpy(), embedding.sin().numpy()
 
-    def _vision_positions(self, text_length):
+    def _vision_positions(self, text_length: int) -> torch.Tensor:
         latent_t, latent_h, latent_w = LATENT_SHAPE[2:]
         grid_h, grid_w = latent_h // self.patch_size, latent_w // self.patch_size
         temporal = (
@@ -135,7 +142,7 @@ class PromptPreprocessor:
         }
 
 
-def make_scheduler(config: dict, steps: int):
+def make_scheduler(config: dict, steps: int) -> "UniPCMultistepScheduler":
     """UniPC scheduler with the native flow sigma schedule used by `Cosmos3OmniPipeline`."""
     from diffusers.schedulers.scheduling_unipc_multistep import UniPCMultistepScheduler
 
@@ -161,7 +168,12 @@ def fold_unipc(config: dict, steps: int) -> tuple[list[float], list[list[float]]
     return [float(t) for t in scheduler.timesteps], coefficients
 
 
-def run_denoising(step_fn, latent: np.ndarray, scheduler_config: dict, steps: int) -> np.ndarray:
+def run_denoising(
+    step_fn: Callable[[np.ndarray, np.ndarray], np.ndarray],
+    latent: np.ndarray,
+    scheduler_config: dict,
+    steps: int,
+) -> np.ndarray:
     """
     Denoise a latent with UniPC.
 
@@ -179,7 +191,8 @@ def run_denoising(step_fn, latent: np.ndarray, scheduler_config: dict, steps: in
     return x.numpy()
 
 
-def rotate_half(x):
+def rotate_half(x: torch.Tensor) -> torch.Tensor:
+    """Rotate the two halves of the last dimension for rotary position embeddings."""
     half = x.shape[-1] // 2
     return torch.cat([-x[..., half:], x[..., :half]], -1)
 
@@ -191,7 +204,7 @@ class TextKV(nn.Module):
         super().__init__()
         self.tr = transformer
 
-    def forward(self, input_ids, text_cos, text_sin):
+    def forward(self, input_ids: torch.Tensor, text_cos: torch.Tensor, text_sin: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
         tr = self.tr
         batch, length = input_ids.shape
         cos, sin = text_cos[:, :, None], text_sin[:, :, None]
@@ -234,7 +247,16 @@ class DenoiseStep(nn.Module):
         self.noisy = [torch.arange(latent_t)]
         self.num_tokens = latent_t * (latent_h // patch) * (latent_w // patch)
 
-    def forward(self, x, timestep, text_k, text_v, text_mask, gen_cos, gen_sin):
+    def forward(
+        self,
+        x: torch.Tensor,
+        timestep: torch.Tensor,
+        text_k: torch.Tensor,
+        text_v: torch.Tensor,
+        text_mask: torch.Tensor,
+        gen_cos: torch.Tensor,
+        gen_sin: torch.Tensor,
+    ) -> torch.Tensor:
         tr, n = self.tr, self.num_tokens
         vision, original = tr._patchify_and_pack_latents([x])
         tokens = tr.proj_in(vision) + tr.time_embedder(tr.time_proj(timestep * tr.config.timestep_scale))
@@ -281,7 +303,17 @@ class CFGDenoiser(nn.Module):
         embeddings = [transformer.time_embedder(transformer.time_proj(torch.tensor([t * transformer.config.timestep_scale]))) for t in timesteps]
         self.register_buffer("time_embeddings", torch.cat(embeddings, 0), persistent=False)
 
-    def velocity(self, x, step, text_k, text_v, text_mask, gen_cos, gen_sin):
+    def velocity(
+        self,
+        x: torch.Tensor,
+        step: int,
+        text_k: torch.Tensor,
+        text_v: torch.Tensor,
+        text_mask: torch.Tensor,
+        gen_cos: torch.Tensor,
+        gen_sin: torch.Tensor,
+    ) -> torch.Tensor:
+        """Guided velocity of the latent at denoising step `step`."""
         tr, n = self.tr, self.num_tokens
         vision, original = tr._patchify_and_pack_latents([x])
         tokens = tr.proj_in(vision) + self.time_embeddings[step : step + 1]
@@ -315,7 +347,15 @@ class CFGDenoiser(nn.Module):
         unconditional = tr._unpatchify_and_unpack_latents(projected[n:], self.shapes, self.noisy, original)[0]
         return unconditional + self.guidance_scale * (conditional - unconditional)
 
-    def forward(self, vision_latents, text_k, text_v, text_mask, gen_cos, gen_sin):
+    def forward(
+        self,
+        vision_latents: torch.Tensor,
+        text_k: torch.Tensor,
+        text_v: torch.Tensor,
+        text_mask: torch.Tensor,
+        gen_cos: torch.Tensor,
+        gen_sin: torch.Tensor,
+    ) -> torch.Tensor:
         x, history = vision_latents, []
         for step, row in enumerate(self.coefficients):
             history.append(self.velocity(x, step, text_k, text_v, text_mask, gen_cos, gen_sin))
@@ -339,7 +379,16 @@ class Cosmos3EdgeT2V(nn.Module):
         self.text = TextKV(transformer)
         self.denoiser = CFGDenoiser(transformer, timesteps, coefficients, guidance_scale)
 
-    def forward(self, vision_latents, input_ids, text_cos, text_sin, text_mask, gen_cos, gen_sin):
+    def forward(
+        self,
+        vision_latents: torch.Tensor,
+        input_ids: torch.Tensor,
+        text_cos: torch.Tensor,
+        text_sin: torch.Tensor,
+        text_mask: torch.Tensor,
+        gen_cos: torch.Tensor,
+        gen_sin: torch.Tensor,
+    ) -> torch.Tensor:
         text_k, text_v = self.text(input_ids, text_cos, text_sin)
         return self.denoiser(vision_latents, text_k, text_v, text_mask, gen_cos, gen_sin)
 
@@ -357,7 +406,7 @@ class VAEDecoder(nn.Module):
         super().__init__()
         self.vae = vae
 
-    def forward(self, z):
+    def forward(self, z: torch.Tensor) -> torch.Tensor:
         from diffusers.models.autoencoders.autoencoder_kl_wan import unpatchify
 
         vae = self.vae
@@ -422,6 +471,9 @@ def write_timestep_embedding_f32(source_path: str | Path, target_path: str | Pat
             # OpenVINO's DisableFP16Compression attribute is serialized as "precise".
             ET.SubElement(rt_info, "attribute", {"name": "precise", "version": "0"})
         marked += 1
+    # Op names come from tracing; fail instead of silently keeping the whole embedding in f16 if they change.
+    if marked != TIME_EMBEDDING_OPS:
+        raise RuntimeError(f"Expected {TIME_EMBEDDING_OPS} timestep-embedding operations, found {marked}")
     tree.write(target_path, encoding="utf-8", xml_declaration=True)
     target_bin = target_path.with_suffix(".bin")
     if not target_bin.exists():
@@ -480,12 +532,13 @@ def use_nearest_upsampling(model: nn.Module) -> int:
     return len(upsamples)
 
 
-def _const(output):
+def _const(output: ov.Output) -> np.ndarray | None:
+    """Value of a Constant input, or None if the input is computed."""
     node = output.get_node()
     return np.array(node.get_data()) if node.get_type_name() == "Constant" else None
 
 
-def _const_i64(values):
+def _const_i64(values: list[int]) -> ov.Node:
     return ops.constant(np.array(values, dtype=np.int64))
 
 
@@ -567,25 +620,28 @@ def unshare_fc_weights(model: ov.Model, pattern: str = "mlp_moe_gen.down_proj") 
 F16_MAX = 65504.0
 
 
-def _skip_converts(output):
+def _skip_converts(output: ov.Output) -> ov.Output:
+    """Follow a chain of Convert operations back to their source."""
     while output.get_node().get_type_name() == "Convert":
         output = output.get_node().input_value(0)
     return output
 
 
-def _single_consumer(node, type_name):
+def _single_consumer(node: ov.Node, type_name: str) -> ov.Node | None:
+    """The only consumer of the node output if it has the given type, otherwise None."""
     targets = list(node.output(0).get_target_inputs())
     if len(targets) != 1 or targets[0].get_node().get_type_name() != type_name:
         return None
     return targets[0].get_node()
 
 
-def _perm(node):
+def _perm(node: ov.Node) -> list[int] | None:
+    """Constant permutation of a Transpose, or None."""
     value = _const(node.input_value(1))
     return None if value is None else value.tolist()
 
 
-def rmsnorm_f16(model):
+def rmsnorm_f16(model: ov.Model) -> int:
     """Keep only the [1,1,T,H,W] reciprocal of WanRMSNorm in f32 instead of the full-size Divide and Converts."""
     count = 0
     for div in model.get_ordered_ops():
@@ -614,7 +670,7 @@ def rmsnorm_f16(model):
     return count
 
 
-def upsampler_5d(model):
+def upsampler_5d(model: ov.Model) -> int:
     """Resample: Transpose -> Reshape(frames) -> Interpolate -> Conv2D -> Reshape -> Transpose  =>  Interpolate(H,W) -> Conv3D(1x3x3)."""
     count = 0
     for conv in model.get_ordered_ops():
@@ -683,7 +739,7 @@ def upsampler_5d(model):
     return count
 
 
-def dupup_shortcut(model):
+def dupup_shortcut(model: ov.Model) -> int:
     """DupUp3D: channel repeat_interleave + 8D shuffle at full size  =>  small channel->depth shuffle + nearest upsampling."""
     count = 0
     for gather in model.get_ordered_ops():
