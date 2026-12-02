@@ -56,6 +56,7 @@ DIT_ESTIMATOR_NAME = "openvino_dit_estimator.xml"
 AUDIO_VAE_ENCODER_NAME = "openvino_audio_vae_encoder.xml"
 AUDIO_VAE_DECODER_NAME = "openvino_audio_vae_decoder.xml"
 FUSED_SOLVER_NAME = "openvino_fused_solver.xml"  # whole CFG Euler loop, fixed steps/CFG
+CONVERSION_CONFIG_NAME = "conversion_config.json"  # settings the IRs in a directory were converted with
 
 FUSED_SOLVER_STEPS = 10
 FUSED_SOLVER_CFG = 2.0
@@ -78,6 +79,8 @@ def save_fp16_keep_rope(ov_model: ov.Model, path):
         for op in ov_model.get_ops()
         if op.get_type_name() == "Constant" and op.get_element_type() == ov.Type.f32 and op.get_friendly_name().endswith(rope_suffixes)
     }
+    if not keep:
+        raise ValueError(f"No RoPE sin/cos tables found to keep in FP32 for {path}")
     compress_model_transformation(ov_model)
     for op in ov_model.get_ops():
         name = op.get_friendly_name().removesuffix("_compressed")
@@ -402,7 +405,7 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
         else:
             print("⚠️ nncf is not installed, LM weights stay FP16")
 
-    # Check if already converted
+    # Check if already converted with the same settings; IRs from other settings are replaced.
     all_xml = [
         EMBED_TOKENS_NAME,
         FEAT_ENCODER_NAME,
@@ -413,9 +416,24 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
         AUDIO_VAE_ENCODER_NAME,
         AUDIO_VAE_DECODER_NAME,
     ] + ([FUSED_SOLVER_NAME] if optimize else [])
-    if all((output_dir / x).exists() for x in all_xml):
+    settings = {
+        "format_version": 1,
+        "optimize": optimize,
+        "lm_weight_compression": None if quantization_config is None else {k: str(v) for k, v in quantization_config.items()},
+    }
+    config_path = output_dir / CONVERSION_CONFIG_NAME
+    previous = json.loads(config_path.read_text()) if config_path.exists() else None
+    if previous == settings and all((output_dir / x).exists() for x in all_xml):
         print(f"✅ All models already converted in {output_dir}")
         return
+    if previous != settings:
+        stale = [x for x in all_xml + [FUSED_SOLVER_NAME] if (output_dir / x).exists()]
+        if stale:
+            print(f"⚠️ {output_dir} contains models converted with different settings, converting them again")
+        for name in stale:
+            (output_dir / name).unlink()
+            (output_dir / name).with_suffix(".bin").unlink(missing_ok=True)
+        config_path.write_text(json.dumps(settings, indent=2) + "\n")
 
     # ── Load original model ──────────────────────────────────────────
     print("⌛ Loading VoxCPM2 model …")
@@ -454,10 +472,10 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
     _convert_feat_encoder(model, output_dir, optimize)
 
     # ── 3. base_lm + fsq (stateful) ──────────────────────────────────
-    _convert_base_lm(model, output_dir, quantization_config)
+    _convert_base_lm(model, output_dir, quantization_config, optimize)
 
     # ── 4. residual_lm + fusion_proj (stateful) ──────────────────────
-    _convert_residual_lm(model, output_dir, quantization_config)
+    _convert_residual_lm(model, output_dir, quantization_config, optimize)
 
     # ── 5. decode_heads (dit_proj + stop_pred) ────────────────────────
     _convert_decode_heads(model, output_dir)
@@ -551,7 +569,7 @@ def _build_lm_example(num_layers, hidden, kv_heads, head_dim, embed_dim=None):
     return example, in_names, in_shapes
 
 
-def _convert_base_lm(model, output_dir, quant_config):
+def _convert_base_lm(model, output_dir, quant_config, optimize=True):
     """Convert base_lm + fsq → single stateful model (2 main outputs)."""
     out_path = output_dir / BASE_LM_NAME
     if out_path.exists():
@@ -589,16 +607,18 @@ def _convert_base_lm(model, output_dir, quant_config):
         print(f"  ⌛ Compressing base_lm weights …")
         ov_model = nncf.compress_weights(ov_model, **quant_config)
         print(f"  ✅ base_lm weights compressed")
-        # Remaining non-weight constants (incl. RoPE tables) stay FP32.
-        ov.save_model(ov_model, out_path, compress_to_fp16=False)
-    else:
+        # With optimize, remaining non-weight constants (incl. RoPE tables) stay FP32.
+        ov.save_model(ov_model, out_path, compress_to_fp16=not optimize)
+    elif optimize:
         save_fp16_keep_rope(ov_model, out_path)
+    else:
+        ov.save_model(ov_model, out_path)
     del ov_model
     cleanup_torchscript_cache()
     gc.collect()
 
 
-def _convert_residual_lm(model, output_dir, quant_config):
+def _convert_residual_lm(model, output_dir, quant_config, optimize=True):
     """Convert fusion_proj + residual_lm → single stateful model."""
     out_path = output_dir / RESIDUAL_LM_NAME
     if out_path.exists():
@@ -637,7 +657,7 @@ def _convert_residual_lm(model, output_dir, quant_config):
         print(f"  ⌛ Compressing residual_lm weights …")
         ov_model = nncf.compress_weights(ov_model, **quant_config)
         print(f"  ✅ residual_lm weights compressed")
-        ov.save_model(ov_model, out_path, compress_to_fp16=False)
+        ov.save_model(ov_model, out_path, compress_to_fp16=not optimize)
     else:
         ov.save_model(ov_model, out_path)
     del ov_model
@@ -896,9 +916,11 @@ class OVVoxCPM2Model:
         self._vae_requests = {width: compiled.create_infer_request() for width, compiled in self._vae_static.items()}
         self._vae_dynamic_request = self._vae_dec.create_infer_request()
 
-        # Fused CFG solver (optional): one call per patch instead of 9 estimator calls.
+        # Fused CFG solver: one call per patch instead of 9 estimator calls (optimized conversions only).
         self._fused_solver = None
-        if (md / FUSED_SOLVER_NAME).exists():
+        config_path = md / CONVERSION_CONFIG_NAME
+        conversion = json.loads(config_path.read_text()) if config_path.exists() else {}
+        if conversion.get("optimize") and (md / FUSED_SOLVER_NAME).exists():
             self._fused_solver = core.compile_model(md / FUSED_SOLVER_NAME, d, config).create_infer_request()
 
         # Stateful LMs — need InferRequest for KV-cache management
