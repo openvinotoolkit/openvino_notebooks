@@ -6,73 +6,83 @@ This notebook demonstrates dense per-patch feature extraction with
 
 The notebook does the following:
 
-1. Loads the pretrained DINOv2 ViT-S/14 weights from the Hugging Face Hub into an **inline**
-   architecture defined with plain `torch.nn` (no model library needed) and wraps it so it emits
+1. Loads the pretrained DINOv2 ViT-S/14 weights from the Hugging Face Hub (pinned to one
+   repository revision, so every run loads byte-identical weights) into an **inline** architecture
+   defined with plain `torch.nn` (no model library needed) and wraps it so it emits
    **dense per-patch features** `(B, D, h, w)` — the representation DINOv2 uses for dense tasks
    (segmentation, correspondence, PCA).
 2. Converts it to **OpenVINO IR** at **FP32**, then optimizes the IR to **FP16** with OpenVINO
    graph passes: split Q/K/V projections, approximate-form GELU and native half-precision compute
    (an FP16 graph with zero Convert nodes).
-3. Quantizes it to **INT8** with **NNCF post-training quantization (PTQ)** — a strided subset
-   of ImageNet-val images calibrates the quantizers (MIXED preset, GPU target, transformer-aware).
-   If the calibration set is not present, it falls back to **weights-only INT8**
-   (`nncf.compress_weights`), so all three precisions still run end-to-end without any calibration
-   data.
-4. Runs inference on CPU / GPU and visualizes the dense features as **PCA-RGB**, **KMeans
-   segmentation** and a per-patch **cosine-similarity** map against the PyTorch reference.
+3. Quantizes the FP16 IR to **INT8** with **NNCF post-training quantization (PTQ)** — 128 COCO
+   images (CC-BY-4.0, the `coco128` subset other notebooks of this repository use) are downloaded
+   into `data/` and calibrate the quantizers (MIXED preset, transformer-aware, target device
+   following the selected device). A **weights-only INT8** variant (`nncf.compress_weights`, no
+   calibration data) is built alongside it for comparison.
+4. Runs inference on the selected device (Intel GPU if present, else CPU) and visualizes the dense
+   features as **PCA-RGB**, **KMeans segmentation** and a per-patch **cosine-similarity** map
+   against the PyTorch reference.
 5. Evaluates each precision with **cosine similarity, MSE and MAE**, plus a median-latency
-   benchmark per engine (PyTorch on CPU and, with an XPU build, on the Intel GPU).
+   benchmark per engine (PyTorch on CPU and, with an XPU build of torch, on the Intel GPU).
 
-For illustration, the notebook uses a single sample image, downloaded once into `data/`. The
-backbone weights are the LVD-142M self-supervised checkpoints published by the DINOv2 authors on
-the Hugging Face Hub.
+For illustration, the notebook uses a single sample image (`coco.jpg`, a COCO image served from
+this repository's own data bucket, CC-BY-4.0), downloaded once into `data/`. The backbone weights
+are the LVD-142M self-supervised checkpoints published by the DINOv2 authors on the Hugging Face
+Hub.
 
 ## Notebook Contents
 
-- Bootstrap a dedicated virtual environment (`.dinov2s-nb-venv`), register it as a Jupyter kernel
-  and install the dependencies into the active kernel; every step is skipped when already done, so
-  re-runs are instant.
-- Download the DINOv2 ViT-S/14 weights into `checkpoints/`, then build the dense-feature wrapper
-  and the paper-faithful validation transform (resize → center-crop → normalize).
+- Install the dependencies into the active kernel with a single `%pip` cell (CPU wheels by
+  default; a commented variant installs the XPU build of torch for the Intel GPU).
+- Download the DINOv2 ViT-S/14 weights into `model/`, then build the dense-feature wrapper and the
+  preprocessing transform of the original model (resize → center-crop → normalize).
 - Download the sample image into `data/`.
 - Compute the PyTorch dense-feature reference.
 - Convert to OpenVINO IR at FP32, apply the OpenVINO graph passes for the FP16 IR, and quantize to
-  INT8 with NNCF PTQ — or weights-only INT8 when no calibration set is available — into
-  `ov_models/`.
-- Select a device (Intel GPU if present, else CPU, with an automatic fallback if the GPU
-  driver aborts device enumeration) and run each precision on the same input.
+  INT8 (PTQ and weights-only) with NNCF — all under `model/`, each folder with a `manifest.json`
+  recording versions and file hashes.
+- Select a device with a dropdown (Intel GPU if present, else CPU, with an automatic fallback if
+  the GPU driver aborts device enumeration) and run each precision on the same input.
 - Report cosine similarity, MSE and MAE against the PyTorch reference.
 - Benchmark median latency per engine.
 - Visualize PCA-RGB, segmentation and per-patch cosine similarity, torch vs each precision.
-- Print a summary of fidelity, latency and IR sizes.
+- Print a summary of fidelity, latency and IR sizes; a commented cleanup cell removes all cached
+  artifacts.
 
 ## Cached Artifacts
 
 Everything the notebook fetches or produces is written next to it and reused, so a second run
-goes straight to inference and prints what it skipped:
+goes straight to inference and prints what it skipped (all three folders are covered by the
+repository's `.gitignore`):
 
 | folder | contents | re-run behaviour |
 | --- | --- | --- |
-| `checkpoints/` | DINOv2 ViT-S/14 PyTorch weights | download skipped if present |
-| `data/` | the sample image | download skipped if present |
-| `ov_models/` | `fp32/`, `fp16/`, `int8/` OpenVINO IRs | conversion skipped if present |
+| `model/` | DINOv2 ViT-S/14 weights, the FP32 IR and the FP16 / INT8 IRs built by the graph passes | download / conversion skipped if present |
+| `data/` | the sample image and the INT8 calibration images | download skipped if present |
+| `output/` | the result figure written by the visualization section | overwritten on every run |
 
 ## INT8 Calibration Set
 
-PTQ draws a strided subset of ImageNet-val images (all 1000 classes, no labels needed) from
-`datasets/imagenet/val` — place the ImageNet-val class folders there, or point `CALIB_DIR` at
-them in the configuration cell. If the set is not found, INT8 falls back to **weights-only
-quantization** (no calibration data needed), so all three precisions still run end-to-end.
+PTQ calibrates on up to 128 images from an ImageFolder-style tree. By default the notebook
+downloads the 128-image `coco128` subset (CC-BY-4.0) into `data/`. To calibrate on your own data
+instead, point `CALIB_DIR` in the configuration cell at any ImageFolder-style image tree (one
+folder of images per class).
+
+## Tested Environment
+
+The notebook was validated end-to-end (Run All from a fresh clone with empty caches) on
+Ubuntu 24.04, Python 3.12, OpenVINO 2026.4.1, NNCF 3.4.0 and torch 2.14 (XPU build) on an
+Intel Arc B390 GPU, with the CPU path also exercised. The install cell pins the dependency ranges
+(`openvino>=2025.1,<2027`, `nncf>=2.13,<4`, `torch>=2.4,<3`) to that tested window.
 
 ## Installation Instructions
 
 This is a self-contained example. It is recommended to run the notebook in a virtual environment,
-it only needs a Jupyter server to start; the first cell creates one (`.dinov2s-nb-venv`), installs
-the dependencies — the XPU torch build on machines with an Intel GPU — and registers it as a
-Jupyter kernel. For general environment setup, please refer to
+it only needs a Jupyter server to start; the first code cell installs the dependencies into the
+active kernel with `%pip`. For general environment setup, please refer to
 [Installation Guide](https://github.com/openvinotoolkit/openvino_notebooks/blob/latest/README.md#-installation-guide).
 
 The [`facebook/dinov2-small`](https://huggingface.co/facebook/dinov2-small) repository on the
-Hugging Face Hub is **public**: no token or licence acceptance is needed before the first run.
+Hugging Face Hub is **public**: no token or license acceptance is needed before the first run.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/dinov2-s/README.md" />
