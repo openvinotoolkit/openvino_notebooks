@@ -32,6 +32,7 @@ WEIGHTS_GDRIVE = "1P4mY0Yyd3PPTybgZkjMYhFri88nTmJX5"  # bytetrack_x_mot17.pth.ta
 
 # Free-license sample video (Wikimedia Commons). Transcoded to H.264 MP4 by ensure_video().
 VIDEO_URL = "https://upload.wikimedia.org/wikipedia/commons/0/0c/Pro_dog_walker_-_Tokyo_-_2024_Nov_1.webm"
+VIDEO_USER_AGENT = "openvino-notebooks-byte-track/1.0 (sample video download)"
 VIDEO_ATTRIBUTION = 'CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User:Nesnad, Wikimedia Commons'
 
 
@@ -88,6 +89,9 @@ def ensure_repo(repo: Path = REPO) -> Path:
         repo.parent.mkdir(parents=True, exist_ok=True)
         print(f"cloning {REPO_URL} -> {rel(repo)}")
         subprocess.run(["git", "clone", "--depth", "1", REPO_URL, str(repo)], check=True)
+        # REPO is already on sys.path (module import); drop the cached "not found" directory
+        # listing so the freshly cloned yolox package is importable in this same kernel.
+        importlib.invalidate_caches()
     return repo
 
 
@@ -119,10 +123,13 @@ def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
 
     import imageio_ffmpeg
 
-    webm = NB_DIR / name.rsplit(".", 1)[0] + ".webm"
+    webm = (NB_DIR / name).with_suffix(".webm")
     if not webm.exists():
         print(f"downloading free-license sample video ({VIDEO_ATTRIBUTION})")
-        urllib.request.urlretrieve(VIDEO_URL, webm)
+        # Wikimedia rejects requests without a descriptive User-Agent (403/429).
+        req = urllib.request.Request(VIDEO_URL, headers={"User-Agent": VIDEO_USER_AGENT})
+        with urllib.request.urlopen(req) as r, open(webm, "wb") as f:  # nosec B310: fixed https URL
+            f.write(r.read())
     print(f"transcoding {webm.name} -> {out.name} (H.264)")
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", str(webm),
                     "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
@@ -326,6 +333,8 @@ def mot17_train_half_frames():
 
 def track_sequence(run, seq, cfg, max_frames=None):
     """Identical to scripts/eval_mot17.py. Returns [(fid, tlwhs, ids, scores)], detector ms, total ms."""
+    import torch
+
     from yolox.tracker.byte_tracker import BYTETracker
 
     targs = BC.tracker_args(seq["name"], cfg)
@@ -395,6 +404,8 @@ def track_video(run, cfg, tag, video=None, out_dir=f"{NB_DIR}/results/video", ma
     from yolox.tracker.basetrack import BaseTrack
     from yolox.tracker.byte_tracker import BYTETracker
 
+    import torch
+
     video = Path(video) if video else VIDEO
     vt = cfg["video_tracker"]
     BaseTrack._count = 0                              # IDs come from a global counter -> reset for comparable runs
@@ -425,7 +436,9 @@ def track_video(run, cfg, tag, video=None, out_dir=f"{NB_DIR}/results/video", ma
         x, _ = preprocess(img, cfg)
         ta = time.perf_counter(); pred = run(x); t_det += time.perf_counter() - ta
         dets = postprocess(pred, cfg)
-        online = tracker.update(dets, [H, W], input_hw) if dets is not None else []
+        if dets is None:  # keep the tracker clock moving so stale tracks expire
+            dets = torch.zeros((0, 7), dtype=torch.float32)
+        online = tracker.update(dets, [H, W], input_hw)
         cur = {t.track_id: t.tlwh.copy() for t in online
                if t.tlwh[2] * t.tlwh[3] > vt["min_box_area"] and t.tlwh[2] / t.tlwh[3] <= vt["max_aspect_ratio_w_over_h"]}
         tracks.append(cur)
