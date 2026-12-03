@@ -23,19 +23,19 @@ The tutorial consists of the following steps:
 - Convert the PyTorch model to a static-shape OpenVINO IR with `ov.convert_model` and `ov.save_model`
   (no Optimum Intel needed)
 - Compute embeddings and run a small semantic search demo
-- Validate the OpenVINO model against the PyTorch reference on the STS Benchmark
+- Validate the OpenVINO model against the PyTorch reference on paraphrase pairs written for the notebook
 - Measure latency
 
-On the STS Benchmark test split, the OpenVINO model scores a Spearman correlation of 86.42 on an Intel Arc
-B60 GPU and 86.41 on an Intel Xeon CPU (PyTorch FP32: 86.42), with a worst-case embedding cosine similarity
-to the PyTorch output of 0.9998 and 0.9993, respectively.
+On an Intel Arc B60 GPU and on an Intel Xeon CPU, the OpenVINO embeddings have a worst-case cosine similarity
+to the PyTorch output of 0.99999 and 0.99997 respectively, and both find the same nearest neighbors and search
+rankings as PyTorch.
 
 ## Requirements
 
 - OpenVINO 2025.0 or newer
 - PyTorch 2.6 or newer
-- `transformers==4.57.*`, `huggingface-hub<1.0`
-- About 6 GB of RAM and 2.5 GB of disk space (including the notebook virtual environment)
+- `transformers` 4.57 or newer
+- About 3 GB of RAM and 2 GB of disk space (including the notebook virtual environment)
 
 ## Installation instructions
 This is a self-contained example that relies solely on its own code.</br>
