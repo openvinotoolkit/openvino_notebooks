@@ -28,6 +28,8 @@ T2V_INPUT_NAMES = ("vision_latents", *TEXT_INPUT_NAMES, "text_mask", "gen_cos", 
 TIME_EMBEDDING_OPS = 14
 # rt_info key of the fused generator IR that records the number of denoising steps folded into it
 FUSED_STEPS_RT_INFO = ["cosmos3_edge", "fused_steps"]
+# rt_info key of the IRs that bake the classifier-free guidance scale into the graph
+GUIDANCE_SCALE_RT_INFO = ["cosmos3_edge", "guidance_scale"]
 # Traced names of the additions of the precomputed timestep embeddings in the four-step fused graph
 FUSED_TIME_ADDS = (
     "__module.denoiser/aten::add/Add_2",
@@ -496,6 +498,33 @@ def write_timestep_embedding_f32(source_path: str | Path, target_path: str | Pat
         except OSError:
             shutil.copy2(source_path.with_suffix(".bin"), target_bin)
     return marked
+
+
+def set_guidance_scale(model: ov.Model, guidance_scale: float) -> None:
+    """Record the guidance scale that tracing baked into an IR as a constant."""
+    model.set_rt_info(repr(float(guidance_scale)), GUIDANCE_SCALE_RT_INFO)
+
+
+def check_guidance_scale(paths: list[str | Path], guidance_scale: float) -> None:
+    """
+    Raise if an existing IR was exported with another guidance scale than the one requested.
+
+    The scale is a constant of the traced graph, so a cached IR silently keeps the value it was exported with.
+
+    :param paths: IR files to check; files that do not exist yet are skipped
+    :param guidance_scale: guidance scale the notebook is configured with
+    """
+    core = ov.Core()
+    for path in map(Path, paths):
+        if not path.exists():
+            continue
+        model = core.read_model(path)
+        recorded = float(model.get_rt_info(GUIDANCE_SCALE_RT_INFO).astype(str)) if model.has_rt_info(GUIDANCE_SCALE_RT_INFO) else None
+        if recorded != float(guidance_scale):
+            raise RuntimeError(
+                f"{path.name} was exported with guidance scale {recorded}, but GUIDANCE_SCALE is {guidance_scale}. "
+                "Delete the converted IRs (the .xml and .bin files) from the model directory and run the conversion again."
+            )
 
 
 def set_fused_steps(model: ov.Model, steps: int) -> None:
