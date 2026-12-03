@@ -15,8 +15,8 @@ embedded into the IRs' `rt_info` and saved next to them.
 
 ## Notebook Contents
 
-The [bot-sort.ipynb](bot-sort.ipynb) notebook is self-contained — it clones the BoT-SORT repository, downloads the two
-official checkpoints and builds the PyTorch FP32 models — and follows these steps:
+The [bot-sort.ipynb](bot-sort.ipynb) notebook is self-contained — it clones the BoT-SORT repository at a pinned commit,
+downloads the two official checkpoints (SHA-256 verified) and builds the PyTorch FP32 models — and follows these steps:
 
 - Install prerequisites
 - Clone BoT-SORT, download checkpoints and build the PyTorch FP32 models
@@ -43,5 +43,16 @@ The sample video is downloaded at runtime from Wikimedia Commons:
 by User:Nesnad, licensed **CC BY-SA 4.0**. The MOT17 dataset is **optional** and not redistributed here — provide the
 MOT17 FRCNN train sequences (set `MOT17_TRAIN`) to enable the MOTA / IDF1 accuracy sections; the video demo,
 quantization and benchmarks run without it. Tracking output videos are written to a local `artifacts/video/` folder.
+
+## Licenses
+
+- [BoT-SORT](https://github.com/NirAharon/BoT-SORT) source code (cloned at runtime at a pinned commit, not
+  redistributed here): **MIT**; the vendored [FastReID](https://github.com/JingyiZhang/FastReID) code: **Apache-2.0**.
+- `bytetrack_x_mot17.pth.tar` and `mot17_sbs_S50.pth` checkpoints (downloaded at runtime from the official
+  ByteTrack / FastReID model zoos, SHA-256 verified): **Apache-2.0**. Both were trained on MOT17, which is
+  **CC BY-NC-SA 3.0** (non-commercial); use the resulting models accordingly.
+- Sample video ["Pro dog walker - Tokyo - 2024 Nov 1"](https://commons.wikimedia.org/wiki/File:Pro_dog_walker_-_Tokyo_-_2024_Nov_1.webm)
+  by User:Nesnad, Wikimedia Commons: **CC BY-SA 4.0**, downloaded at runtime.
+- MOT17 dataset (**optional**, user-supplied, not redistributed): **CC BY-NC-SA 3.0** — non-commercial use only.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/bot-sort/README.md" />

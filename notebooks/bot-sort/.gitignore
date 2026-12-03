@@ -1,0 +1,13 @@
+# Notebook run artifacts (cloned code, weights, videos, fetched helpers)
+artifacts/
+ov_models/
+results/
+BoT-SORT_repo/
+weights/
+*.pth
+*.pth.tar
+*.mp4
+*.webm
+notebook_utils.py
+skip_kernel_extension.py
+.ipynb_checkpoints/

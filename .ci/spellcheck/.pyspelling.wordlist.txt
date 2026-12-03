@@ -102,7 +102,10 @@ BLACKBOX
 BLEU
 blockwise
 BMP
+BN
 boolean
+BoT
+botsort
 bt
 builtins
 ByteDance
@@ -350,6 +353,7 @@ facto
 fastcomposer
 FastComposer
 FastDraft
+FastReID
 FastSAM
 Fbank
 FC
@@ -396,12 +400,14 @@ gcc
 GEC
 GELAN
 GELU
+GeM
 Gemma
 gemma
 genai
 genAI
 GenerationConfig
 GenerationMixin
+GFLOP
 GGUF
 Girshick
 Gitee
@@ -651,6 +657,7 @@ macOS
 Magika
 Mahalanobis
 Mamou
+mAP
 Mapillary
 Markovian
 Martyniuk
@@ -1041,6 +1048,7 @@ Resampler
 rescale
 rescaling
 Rescaling
+ResNeSt
 ResNet
 resnet
 RetinaFace
@@ -1078,6 +1086,7 @@ saliency
 sam
 SAMI
 SavedModel
+SBS
 scalability
 Scalable
 scalable
@@ -1101,6 +1110,7 @@ selfattention
 serializable
 sft
 SGD
+SHA
 ShapeNet
 ShareGPT
 Shazeer
@@ -1237,6 +1247,7 @@ TorchScript
 torchvision
 TorchVision
 tput
+transcoded
 transformative
 TRansformers
 TrigFlow
@@ -1298,6 +1309,7 @@ Vec
 vec
 VectorStore
 VegaRT
+vendored
 verovio
 videpth
 ViFM

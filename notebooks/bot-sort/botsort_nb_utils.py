@@ -35,11 +35,15 @@ NB_DIR = Path(__file__).resolve().parent
 ROOT = NB_DIR.parent
 ARTIFACTS = NB_DIR / "artifacts"  # hand-over PyTorch notebook -> OpenVINO notebook
 REPO_URL = "https://github.com/NirAharon/BoT-SORT.git"
+REPO_SHA = "251985436d6712aaf682aaaf5f71edb4987224bd"  # pinned default-branch tip (last commit 2022-10-30)
 REPO = Path(os.environ.get("BOTSORT_REPO", ROOT / "BoT-SORT_repo"))
 
 # official weights (Google Drive ids from the ByteTrack / BoT-SORT model zoos)
 DET_WEIGHTS_GDRIVE = "1P4mY0Yyd3PPTybgZkjMYhFri88nTmJX5"  # bytetrack_x_mot17.pth.tar (BoT-SORT uses ByteTrack's MOT17 YOLOX-X)
 REID_WEIGHTS_GDRIVE = "1QZFWpoa80rqo7O-HXmlss8J8CnS7IUsN"  # mot17_sbs_S50.pth (FastReID SBS-S50 trained on MOT17)
+# SHA-256 of the two official checkpoints, verified after download
+DET_WEIGHTS_SHA256 = "e3945f3523fde1e107708aacd64dab0670c34e371d136e54587cac7a50d3cfba"
+REID_WEIGHTS_SHA256 = "eb2e83afe774c85f20b735a7fabc423659c022387187eba449419c18dd6b4fa9"
 
 # free-license sample video (Wikimedia Commons, CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User:Nesnad)
 VIDEO_URL = "https://upload.wikimedia.org/wikipedia/commons/0/0c/Pro_dog_walker_-_Tokyo_-_2024_Nov_1.webm"
@@ -93,27 +97,46 @@ def mot17_available() -> bool:
 
 
 def ensure_repo(repo: Path = REPO) -> Path:
-    """Shallow-clone the unmodified BoT-SORT repo (the tracker and FastReID are vendored under ``fast_reid/``)."""
+    """Shallow-clone the unmodified BoT-SORT repo at the pinned commit (the tracker and FastReID are vendored under ``fast_reid/``)."""
     if not (repo / "tracker" / "bot_sort.py").exists():
         import subprocess
 
         repo.parent.mkdir(parents=True, exist_ok=True)
-        print(f"cloning {REPO_URL} -> {rel(repo)}")
-        subprocess.run(["git", "clone", "--depth", "1", REPO_URL, str(repo)], check=True)
+        print(f"cloning {REPO_URL}@{REPO_SHA[:12]} -> {rel(repo)}")
+        # fetch only the pinned commit, so a moving default branch can never change what is executed
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", REPO_URL], check=True)
+        subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--depth", "1", "origin", REPO_SHA], check=True)
+        subprocess.run(["git", "-C", str(repo), "checkout", "-q", "FETCH_HEAD"], check=True)
     return repo
 
 
+def _sha256(path: Path) -> str:
+    import hashlib
+
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
 def download_weights() -> None:
-    """Fetch the two official checkpoints from the ByteTrack / FastReID model zoos when missing."""
+    """Fetch the two official checkpoints from the ByteTrack / FastReID model zoos when missing and verify their SHA-256."""
     import gdown
 
-    for path, gid in ((DET_WEIGHTS, DET_WEIGHTS_GDRIVE), (REID_WEIGHTS, REID_WEIGHTS_GDRIVE)):
+    for path, gid, sha in ((DET_WEIGHTS, DET_WEIGHTS_GDRIVE, DET_WEIGHTS_SHA256), (REID_WEIGHTS, REID_WEIGHTS_GDRIVE, REID_WEIGHTS_SHA256)):
         if not path.exists():
             path.parent.mkdir(parents=True, exist_ok=True)
             print(f"downloading {path.name} from Google Drive ({gid})")
             gdown.download(id=gid, output=str(path), quiet=False)
             if not path.exists():
                 raise RuntimeError(f"could not download {path.name}; provide it via BOTSORT_DET_WEIGHTS / BOTSORT_REID_WEIGHTS")
+        if _sha256(path) != sha:
+            raise RuntimeError(
+                f"{path.name} does not match the expected SHA-256 ({sha}); the file may be corrupted or tampered with. "
+                "Re-download it or provide the official checkpoint via BOTSORT_DET_WEIGHTS / BOTSORT_REID_WEIGHTS."
+            )
 
 
 def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
@@ -136,7 +159,7 @@ def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
         print(f"downloading free-license sample video ({VIDEO_ATTRIBUTION})")
         # Wikimedia Commons returns 403 to the default urllib user agent, so send a descriptive one.
         request = urllib.request.Request(VIDEO_URL, headers={"User-Agent": VIDEO_USER_AGENT})
-        with urllib.request.urlopen(request) as response, open(webm, "wb") as fh:  # nosec B310: fixed https URL
+        with urllib.request.urlopen(request, timeout=60) as response, open(webm, "wb") as fh:  # nosec B310: fixed https URL
             fh.write(response.read())
     print(f"transcoding {webm.name} -> {out.name} (H.264)")
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", str(webm),
@@ -306,7 +329,8 @@ def build_detector(weights: Optional[Path] = None, input_hw=(800, 1440), cfg: di
         if isinstance(m, nn.BatchNorm2d):
             m.eps, m.momentum = 1e-3, 0.03
     if weights is not None:
-        model.load_state_dict(torch.load(weights, map_location="cpu", weights_only=False)["model"])
+        # weights_only=True is safe here: the checkpoint is a plain state_dict (verified); download_weights() also checks SHA-256
+        model.load_state_dict(torch.load(weights, map_location="cpu", weights_only=True)["model"])
     model = fuse_model(model.eval())
     return YoloxDecoded(model, input_hw, tuple(d["strides"])).eval()
 
@@ -1053,4 +1077,5 @@ try:
     YoloxDecoded.__module__ = __name__
 except ImportError:  # torch missing (only OpenVINO helpers used)
     pass
-setup_environment()
+# NB: setup_environment() is called explicitly by the notebook (after ensure_repo), not at import time,
+# so importing this module never mutates sys.modules on its own.
