@@ -1,0 +1,6 @@
+# Notebook run artifacts (downloaded code, weights, video, utils)
+model/
+notebook_utils.py
+skip_kernel_extension.py
+*.png
+.ipynb_checkpoints/

@@ -17,7 +17,7 @@ a ResNet-50 backbone with non-local blocks, generalized-mean (GeM) pooling and a
 `8×3×384×128` person crops (RGB, raw `0..255` — the network normalizes them itself) and returns `8×2048` embeddings
 that must be L2-normalized before cosine similarity.
 
-[![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/openvinotoolkit/openvino_notebooks/blob/latest/notebooks/fast-reid/fast-reid.ipynb)
+[![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/fast-reid/fast-reid.ipynb)
 
 ## Notebook Contents
 
@@ -38,8 +38,11 @@ Market-1501 SBS-R50 checkpoint on first run — and follows these steps:
 We recommend running the notebook in a virtual environment. You only need a Jupyter server to start. For details,
 please refer to the [Installation Guide](https://github.com/openvinotoolkit/openvino_notebooks/blob/latest/README.md).
 
-The FastReID code, the sample crops (`tools/deploy/test_data`) and the checkpoint are downloaded automatically on
-first run; nothing from them is stored in this repository. The notebook is pinned to FastReID commit `c9bc3ce`.
+The FastReID code and the checkpoint are downloaded automatically on first run; nothing from them is stored in this
+repository. The notebook is pinned to FastReID commit `c9bc3ce`. The five sample person crops are extracted at runtime
+from `people-detection.mp4`, a person-detection sample video publicly hosted on
+[storage.openvinotoolkit.org](https://storage.openvinotoolkit.org/data/test_data/videos/people-detection.mp4), using
+OpenCV's HOG people detector, so the default inputs do not come from a research-only dataset.
 
 The model weights are **not redistributed** in this repository: the `market_sbs_R50.pth` checkpoint is fetched on
 first run from the official FastReID model zoo. The checkpoint was trained on the **Market-1501** dataset, and the
@@ -56,8 +59,10 @@ unaffected, as they need no calibration data at all.
 ### Licenses
 
 - FastReID code and model zoo: [Apache License 2.0](https://github.com/JDAI-CV/fast-reid/blob/master/LICENSE).
-- Market-1501 (training data of the checkpoint, source of the five sample crops): released for research use; check
+- Market-1501 (training data of the checkpoint): released for research use; check
   its terms before any commercial use.
+- Sample video `people-detection.mp4`: publicly hosted OpenVINO test data from
+  [storage.openvinotoolkit.org](https://storage.openvinotoolkit.org/data/test_data/videos/people-detection.mp4).
 - MOT17 (optional, supplied by you): [CC BY-NC-SA 3.0](https://motchallenge.net/data/MOT17/), non-commercial.
 
 The notebook works on cropped images of whole bodies and does not perform face recognition or analyze demographics.
