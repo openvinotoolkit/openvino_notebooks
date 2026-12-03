@@ -38,7 +38,7 @@ The notebook converts and runs the model with these optimizations (`optimize=Tru
 - **FP32 RoPE tables and audio encoder** — keep output quality close to the original model.
 - **Static-shape VAE decoders** for the streaming window sizes, **asynchronous** VAE decoding during streaming, latency-tuned compilation and an optional compiled-model cache.
 
-Measured on Intel Core Ultra X7 358H (Panther Lake) with the integrated Arc B390 GPU, OpenVINO 2026.4.1.
+Measured on an Intel Core Ultra processor with the integrated Intel Arc GPU, OpenVINO 2026.4.1.
 The test used streaming generation of "VoxCPM2 is a creative multilingual TTS model designed to generate highly realistic speech." (about 6 s of 48 kHz audio).
 Results are the median of 3 processes × 3 requests after one warm-up request:
 

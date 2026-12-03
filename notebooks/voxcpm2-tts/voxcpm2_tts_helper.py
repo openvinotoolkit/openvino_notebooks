@@ -427,13 +427,13 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
         print(f"✅ All models already converted in {output_dir}")
         return
     if previous != settings:
-        stale = [x for x in all_xml + [FUSED_SOLVER_NAME] if (output_dir / x).exists()]
+        stale = [x for x in dict.fromkeys(all_xml + [FUSED_SOLVER_NAME]) if (output_dir / x).exists()]
         if stale:
             print(f"⚠️ {output_dir} contains models converted with different settings, converting them again")
         for name in stale:
-            (output_dir / name).unlink()
+            (output_dir / name).unlink(missing_ok=True)
             (output_dir / name).with_suffix(".bin").unlink(missing_ok=True)
-        config_path.write_text(json.dumps(settings, indent=2) + "\n")
+        config_path.unlink(missing_ok=True)
 
     # ── Load original model ──────────────────────────────────────────
     print("⌛ Loading VoxCPM2 model …")
@@ -495,6 +495,8 @@ def convert_voxcpm2_model(model_path: str, output_dir: str, quantization_config=
 
     del model
     gc.collect()
+    # Written last so an interrupted conversion is never treated as complete.
+    config_path.write_text(json.dumps(settings, indent=2) + "\n")
     print(f"\n✅ All models saved to {output_dir}")
 
 
@@ -849,6 +851,10 @@ class OVVoxCPM2Model:
 
     def __init__(self, model_dir: str, device: str = "CPU", cache_dir: Optional[str] = None):
         self.model_dir = Path(model_dir)
+        if device.startswith("AUTO"):
+            # The AUTO plugin cannot reset the stateful LM KV-cache, so pick a concrete device.
+            device = "GPU" if any(d.startswith("GPU") for d in core.available_devices) else "CPU"
+            print(f"AUTO device selected {device}")
         self.device = device
         if cache_dir:
             # Reuse compiled kernels across runs; the first load populates the cache.
