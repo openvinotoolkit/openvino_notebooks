@@ -1,19 +1,15 @@
-"""Helpers for the BoT-SORT enablement notebooks (role of openvino_notebooks' ``notebook_utils.py``).
-
-    BoT-SORT_PyTorch_Enablement.ipynb            PyTorch FP32 / FP16 of both networks, accuracy, perf, video
-    BoT-SORT_OV_Enablement_Quantization.ipynb    OpenVINO IR FP32 -> FP16 -> NNCF INT8 of both networks, benchmark_app
+"""Helpers for the BoT-SORT enablement notebook (role of openvino_notebooks' ``notebook_utils.py``).
 
 BoT-SORT (https://github.com/NirAharon/BoT-SORT, https://arxiv.org/abs/2206.14651) = YOLOX-X detector + FastReID
 SBS-S50 appearance network + BoT-SORT tracker (camera-motion compensation, Kalman filter, IoU + ReID fusion).
 Everything that is not a network (pre/post-processing, crops, GMC, tracker, MOT17 protocol, video test) lives here,
 so every backend / precision runs the identical host pipeline; it mirrors the official ``tools/track.py`` exactly.
 
-All paths are relative to this folder (``notebooks/``) and its parent; large inputs are looked up in the repository
-and its parent folder and can be overridden with environment variables:
+All downloaded inputs live under this notebook folder (``BoT-SORT_repo/``, ``weights/``); environment
+variables are the only way to point elsewhere:
     BOTSORT_REPO, BOTSORT_DET_WEIGHTS, BOTSORT_REID_WEIGHTS, MOT17_TRAIN, VIDEO_1
 """
 
-import glob
 import json
 import os
 import re
@@ -32,11 +28,9 @@ warnings.filterwarnings("ignore")  # torch.jit / .grad warnings print site-packa
 
 # ----------------------------------------------------------------------------------------------------------- paths
 NB_DIR = Path(__file__).resolve().parent
-ROOT = NB_DIR.parent
-ARTIFACTS = NB_DIR / "artifacts"  # hand-over PyTorch notebook -> OpenVINO notebook
 REPO_URL = "https://github.com/NirAharon/BoT-SORT.git"
 REPO_SHA = "251985436d6712aaf682aaaf5f71edb4987224bd"  # pinned default-branch tip (last commit 2022-10-30)
-REPO = Path(os.environ.get("BOTSORT_REPO", ROOT / "BoT-SORT_repo"))
+REPO = Path(os.environ.get("BOTSORT_REPO", NB_DIR / "BoT-SORT_repo"))
 
 # official weights (Google Drive ids from the ByteTrack / BoT-SORT model zoos)
 DET_WEIGHTS_GDRIVE = "1P4mY0Yyd3PPTybgZkjMYhFri88nTmJX5"  # bytetrack_x_mot17.pth.tar (BoT-SORT uses ByteTrack's MOT17 YOLOX-X)
@@ -52,29 +46,27 @@ VIDEO_ATTRIBUTION = 'CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User
 
 
 def find_file(name: str, env: Optional[str] = None, subdirs: Tuple[str, ...] = ("", "weights", "pretrained", "videos", "data")) -> Path:
-    """First existing ``<base>/<subdir>/<name>`` for base in (notebooks/, repo root, repo parent); ``env`` overrides.
+    """First existing ``<notebook folder>/<subdir>/<name>``; ``env`` overrides.
 
     :param name: file name to look for
     :param env: environment variable that, if set, gives the path directly
-    :param subdirs: sub-folders searched under every base folder
-    :returns: resolved path (or ``<repo root>/weights/<name>`` if nothing exists yet)
+    :param subdirs: sub-folders searched under the notebook folder
+    :returns: resolved path (or ``<notebook folder>/weights/<name>`` if nothing exists yet)
     """
     if env and os.environ.get(env):
         return Path(os.environ[env]).expanduser().resolve()
-    for base in (NB_DIR, ROOT, ROOT.parent):
-        for sd in subdirs:
-            p = base / sd / name
-            if p.exists():
-                return p.resolve()
-    return ROOT / "weights" / name
+    for sd in subdirs:
+        p = NB_DIR / sd / name
+        if p.exists():
+            return p.resolve()
+    return NB_DIR / "weights" / name
 
 
 def find_mot17() -> Path:
-    """MOT17 ``train`` folder: $MOT17_TRAIN, ``<repo>/datasets/MOT17/train``, or any ``<parent>/*/datasets/MOT17/train``."""
+    """MOT17 ``train`` folder: ``$MOT17_TRAIN`` or ``<notebook folder>/datasets/MOT17/train``."""
     if os.environ.get("MOT17_TRAIN"):
         return Path(os.environ["MOT17_TRAIN"]).expanduser().resolve()
-    cands = [ROOT / "datasets/MOT17/train", ROOT.parent / "datasets/MOT17/train"] + [Path(p) for p in sorted(glob.glob(str(ROOT.parent / "*/datasets/MOT17/train")))]
-    return next((p.resolve() for p in cands if p.exists()), ROOT / "datasets/MOT17/train")
+    return NB_DIR / "datasets" / "MOT17" / "train"
 
 
 def rel(p) -> str:
@@ -169,13 +161,18 @@ def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
     return out
 
 
-def video_frames(video: Path, n: int, max_frames: Optional[int] = None) -> List[np.ndarray]:
-    """``n`` evenly spaced BGR frames from a video (fallback calibration/validation data)."""
+def video_frames(video: Path, n: int, max_frames: Optional[int] = None, start: float = 0.0, end: float = 1.0) -> List[np.ndarray]:
+    """``n`` evenly spaced BGR frames from a video (fallback calibration/validation data).
+
+    :param start: fraction of the video where sampling starts (for a disjoint calibration split)
+    :param end: fraction of the video where sampling ends
+    """
     cap = cv2.VideoCapture(str(video))
     total = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
     if max_frames:
         total = min(total, max_frames)
-    idx = sorted(set(np.linspace(0, total - 1, min(n, total)).round().astype(int)))
+    lo, hi = int(start * total), max(int(end * total) - 1, 0)
+    idx = sorted(set(np.linspace(lo, hi, min(n, max(hi - lo + 1, 1))).round().astype(int)))
     frames = []
     for i in idx:
         cap.set(cv2.CAP_PROP_POS_FRAMES, int(i))
@@ -906,8 +903,8 @@ def video_agreement(ref_tracks, test_tracks) -> dict:
     return {"IDF1_vs_ref": 100 * float(s["idf1"].iloc[0]), "MOTA_vs_ref": 100 * float(s["mota"].iloc[0]), "IDsw_vs_ref": int(s["num_switches"].iloc[0])}
 
 
-def video_contact_sheet(mp4, out_jpg, n: int = 6, cols: int = 3, width: int = 1800) -> str:
-    """Tile ``n`` evenly spaced frames of an annotated MP4 into one JPEG."""
+def video_contact_sheet(mp4, out_jpg, n: int = 6, cols: int = 3, width: int = 1000) -> str:
+    """Tile ``n`` evenly spaced frames of an annotated MP4 into one JPEG (kept small for notebook embedding)."""
     mp4 = Path(mp4) if Path(mp4).is_absolute() else NB_DIR / mp4
     cap = cv2.VideoCapture(str(mp4))
     N = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
@@ -922,7 +919,7 @@ def video_contact_sheet(mp4, out_jpg, n: int = 6, cols: int = 3, width: int = 18
     tiles = [cv2.resize(t, (tw, int(h * tw / w))) for t in tiles]
     while len(tiles) % cols:
         tiles.append(np.zeros_like(tiles[0]))
-    cv2.imwrite(str(out_jpg), np.vstack([np.hstack(tiles[r * cols : (r + 1) * cols]) for r in range(len(tiles) // cols)]), [cv2.IMWRITE_JPEG_QUALITY, 85])
+    cv2.imwrite(str(out_jpg), np.vstack([np.hstack(tiles[r * cols : (r + 1) * cols]) for r in range(len(tiles) // cols)]), [cv2.IMWRITE_JPEG_QUALITY, 72])
     return str(out_jpg)
 
 

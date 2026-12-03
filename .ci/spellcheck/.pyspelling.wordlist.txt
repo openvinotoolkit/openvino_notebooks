@@ -78,6 +78,7 @@ bboxes
 behaviour
 BEiT
 Belrose
+benchmarked
 Benchmarking
 benchmarking
 bernini
@@ -135,6 +136,7 @@ ChromaDB
 CHW
 Cifar
 CIN
+CityPersons
 cityscape
 Cityscapes
 Civitai
@@ -195,6 +197,7 @@ cpp
 cpu
 CPUs
 CRNN
+CrowdHuman
 CSV
 CTC
 CTM
@@ -344,6 +347,7 @@ enum
 ErnieImageTransformer
 espeak
 et
+ETHZ
 Evol
 EVS
 eXplainable
@@ -1354,6 +1358,7 @@ VQVAE
 VRAM
 VTI
 walkthrough
+warmup
 Wav
 wav
 waveform

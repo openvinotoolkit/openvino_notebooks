@@ -47,10 +47,15 @@ quantization and benchmarks run without it. Tracking output videos are written t
 ## Licenses
 
 - [BoT-SORT](https://github.com/NirAharon/BoT-SORT) source code (cloned at runtime at a pinned commit, not
-  redistributed here): **MIT**; the vendored [FastReID](https://github.com/JingyiZhang/FastReID) code: **Apache-2.0**.
-- `bytetrack_x_mot17.pth.tar` and `mot17_sbs_S50.pth` checkpoints (downloaded at runtime from the official
-  ByteTrack / FastReID model zoos, SHA-256 verified): **Apache-2.0**. Both were trained on MOT17, which is
-  **CC BY-NC-SA 3.0** (non-commercial); use the resulting models accordingly.
+  redistributed here): **MIT**; the vendored [FastReID](https://github.com/JingyiZhang/FastReID) code inside it:
+  **Apache-2.0**.
+- `bytetrack_x_mot17.pth.tar` detector checkpoint (downloaded at runtime from the
+  [ByteTrack](https://github.com/FoundationVision/ByteTrack) model zoo, SHA-256 verified): the ByteTrack repository is
+  **MIT**; it was trained on MOT17 (**CC BY-NC-SA 3.0**, non-commercial) plus **CrowdHuman**, **CityPersons** and
+  **ETHZ** person datasets, each with their own non-commercial research licenses.
+- `mot17_sbs_S50.pth` ReID checkpoint (downloaded at runtime from the link published in the BoT-SORT README,
+  SHA-256 verified): trained with the vendored FastReID code (**Apache-2.0**) on MOT17 (**CC BY-NC-SA 3.0**).
+  Use the resulting models accordingly (non-commercial).
 - Sample video ["Pro dog walker - Tokyo - 2024 Nov 1"](https://commons.wikimedia.org/wiki/File:Pro_dog_walker_-_Tokyo_-_2024_Nov_1.webm)
   by User:Nesnad, Wikimedia Commons: **CC BY-SA 4.0**, downloaded at runtime.
 - MOT17 dataset (**optional**, user-supplied, not redistributed): **CC BY-NC-SA 3.0** — non-commercial use only.
