@@ -43,6 +43,7 @@ REID_WEIGHTS_GDRIVE = "1QZFWpoa80rqo7O-HXmlss8J8CnS7IUsN"  # mot17_sbs_S50.pth (
 
 # free-license sample video (Wikimedia Commons, CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User:Nesnad)
 VIDEO_URL = "https://upload.wikimedia.org/wikipedia/commons/0/0c/Pro_dog_walker_-_Tokyo_-_2024_Nov_1.webm"
+VIDEO_USER_AGENT = "openvino-notebooks-bot-sort/1.0 (sample video download)"
 VIDEO_ATTRIBUTION = 'CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User:Nesnad, Wikimedia Commons'
 
 
@@ -130,10 +131,13 @@ def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
 
     import imageio_ffmpeg
 
-    webm = NB_DIR / name.rsplit(".", 1)[0] + ".webm"
+    webm = (NB_DIR / name).with_suffix(".webm")
     if not webm.exists():
         print(f"downloading free-license sample video ({VIDEO_ATTRIBUTION})")
-        urllib.request.urlretrieve(VIDEO_URL, webm)
+        # Wikimedia Commons returns 403 to the default urllib user agent, so send a descriptive one.
+        request = urllib.request.Request(VIDEO_URL, headers={"User-Agent": VIDEO_USER_AGENT})
+        with urllib.request.urlopen(request) as response, open(webm, "wb") as fh:  # nosec B310: fixed https URL
+            fh.write(response.read())
     print(f"transcoding {webm.name} -> {out.name} (H.264)")
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", str(webm),
                     "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
@@ -249,16 +253,29 @@ def setup_environment(repo: Path = REPO) -> None:
     """
     import importlib.util
 
+    try:
+        import distutils  # noqa: F401
+    except ImportError:
+        # Python >= 3.12 removed distutils, but the BoT-SORT repo imports thop, which uses distutils.version.
+        # setuptools ships a copy; register it under the old name (its import hook only runs at kernel start,
+        # and setuptools is installed by this notebook's pip cell while the kernel is already running).
+        import setuptools._distutils as _distutils
+        import setuptools._distutils.version as _distutils_version
+
+        sys.modules["distutils"] = _distutils
+        sys.modules["distutils.version"] = _distutils_version
+
     for name, val in (("float", float), ("float_", np.float64)):
         if not hasattr(np, name):
             setattr(np, name, val)
     if not hasattr(np, "asfarray"):
         np.asfarray = lambda a, dtype=np.float64: np.asarray(a, dtype=dtype)
-    if importlib.util.find_spec("cython_bbox") is None and "cython_bbox" not in sys.modules:
+    # check sys.modules first: the stub we install has __spec__ = None, which makes find_spec raise on a second call
+    if "cython_bbox" not in sys.modules and importlib.util.find_spec("cython_bbox") is None:
         m = types.ModuleType("cython_bbox")
         m.bbox_overlaps = _bbox_overlaps
         sys.modules["cython_bbox"] = m
-    if importlib.util.find_spec("lap") is None and "lap" not in sys.modules:
+    if "lap" not in sys.modules and importlib.util.find_spec("lap") is None:
         m = types.ModuleType("lap")
         m.lapjv = _lapjv
         sys.modules["lap"] = m
