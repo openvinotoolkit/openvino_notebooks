@@ -260,8 +260,8 @@ def test_python_314_skip_list_filters_both_workflows(tmp_path, workflow, job_key
     [
         ("build_treon_linux", "ubuntu-22.04", "cpu", "language-quantize-bert", SkipReason.IGNORE_LIST, "py314_incompatible.txt"),
         ("build_treon_windows", "windows-2022", "cpu", "language-quantize-bert", SkipReason.SKIP_CONFIG, None),
-        ("build_treon_igpu", "ubuntu-22.04", "igpu", "depth-anything", SkipReason.IGNORE_LIST, "not_allowed_resources.txt"),
-        ("build_treon_dgpu", "ubuntu-22.04", "dgpu", "siglip-zero-shot-image-classification", SkipReason.IGNORE_LIST, "not_allowed_resources.txt"),
+        ("build_treon_igpu", "ubuntu-22.04", "igpu", "aloha-act", SkipReason.IGNORE_LIST, "not_allowed_resources.txt"),
+        ("build_treon_dgpu", "ubuntu-22.04", "dgpu", "detectron2-to-openvino", SkipReason.IGNORE_LIST, "not_allowed_resources.txt"),
     ],
 )
 def test_nightly_python_314_skip_preserves_existing_precedence(job_key, os_name, device, name, reason, source):
