@@ -1,7 +1,7 @@
 {
     "_meta": {
         "hash": {
-            "sha256": "adfcc79e839b3f65b447706feac8d7780e1b9ab332a7ed7bb4528d30b68b6286"
+            "sha256": "23c1d6c83fa379e1a9d4e68dd0751a51c55103e9d00e6037490a0fd0e3055855"
         },
         "pipfile-spec": 6,
         "requires": {
@@ -2416,11 +2416,11 @@
         },
         "openvino-telemetry": {
             "hashes": [
-                "sha256:8bf8127218e51e99547bf38b8fb85a8b31c9bf96e6f3a82eb0b3b6a34155977c",
-                "sha256:bcb667e83a44f202ecf4cfa49281715c6d7e21499daec04ff853b7f964833599"
+                "sha256:0ab3dcd8de32652cd909c0ce42ae0a9d2cf946deaf72e2f56b3d38e7f25f7507",
+                "sha256:e9bb1915bab32d824e8f0d28e62d03060d55ab16ca2f83b1c41c10988858da10"
             ],
             "index": "pypi",
-            "version": "==2025.2.0"
+            "version": "==2026.5.0"
         },
         "overrides": {
             "hashes": [
