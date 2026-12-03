@@ -14,7 +14,7 @@ It generates highly realistic multilingual speech and supports voice cloning and
 ## Tutorial Objectives
 
 1. Install required dependencies
-2. Convert all VoxCPM2 sub-models to OpenVINO format (8 models)
+2. Convert all VoxCPM2 sub-models to OpenVINO format (9 models), with INT8 weight compression and a fused diffusion solver
 3. Create a pure-OpenVINO inference pipeline independent of PyTorch
 4. Build an interactive Gradio demo for text-to-speech
 
@@ -28,6 +28,27 @@ It generates highly realistic multilingual speech and supports voice cloning and
 | Residual LM | 8-layer MiniCPM4 refinement model (no RoPE) |
 | LocDiT | 12-layer diffusion transformer with Euler flow matching |
 | AudioVAE Decoder | Decodes latent to 48 kHz waveform (960× upsampling) |
+
+## Performance Optimizations
+
+The notebook converts and runs the model with these optimizations (`optimize=True`, the default):
+
+- **Fused diffusion solver** — the 10-step flow-matching solver with classifier-free guidance runs as one OpenVINO graph instead of 9 DiT calls plus NumPy math per audio patch.
+- **INT8 weight-only compression** (NNCF) of the base LM, residual LM and fused solver. Generation is limited mainly by how fast weights are read from memory, so this roughly halves their cost.
+- **FP32 RoPE tables and audio encoder** — keep output quality close to the original model.
+- **Static-shape VAE decoders** for the streaming window sizes, **asynchronous** VAE decoding during streaming, latency-tuned compilation and an optional compiled-model cache.
+
+Measured on an Intel Core Ultra processor with the integrated Intel Arc GPU, OpenVINO 2026.4.1.
+The test used streaming generation of "VoxCPM2 is a creative multilingual TTS model designed to generate highly realistic speech." (about 6 s of 48 kHz audio).
+Results are the median of 3 processes × 3 requests after one warm-up request:
+
+| Metric | Before (FP16, per-step DiT) | After (this notebook) |
+|---|---:|---:|
+| Real-time factor (RTF, lower is better) | 0.571 | **0.328** |
+| Time to first audio | 104 ms | **75 ms** |
+| First request after model load: time to first audio | 1411 ms | **225 ms** |
+
+RTF is generation time divided by the duration of the generated audio. The "after" first-request number uses a populated compiled-model cache (`cache_dir`).
 
 ### Installation Instructions
 
