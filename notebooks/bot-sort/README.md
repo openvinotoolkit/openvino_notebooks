@@ -11,7 +11,7 @@ multi-object tracking pipeline built from **two neural networks** plus a host-si
 OpenVINO replaces both networks; the tracking thresholds and per-sequence overrides live in a configuration that is
 embedded into the IRs' `rt_info` and saved next to them.
 
-[![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/openvinotoolkit/openvino_notebooks/blob/latest/notebooks/bot-sort/bot-sort.ipynb)
+[![Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/bot-sort/bot-sort.ipynb)
 
 ## Notebook Contents
 
