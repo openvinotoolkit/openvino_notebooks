@@ -68,6 +68,7 @@ autoregressively
 AutoTokenizer
 AWQ
 awq
+BAAI
 backend
 backends
 Baevski
@@ -733,6 +734,7 @@ mRoPE
 MRPC
 msi
 mT
+MTEB
 MTP
 MTVQA
 MuJoCo
@@ -1151,6 +1153,7 @@ sparsity
 specialised
 spatio
 spatiotemporal
+Spearman
 spectrogram
 spectrograms
 SpeechBrain
@@ -1183,6 +1186,7 @@ streamable
 strided
 Struct
 struct
+STS
 stylization
 subchunk
 subchunks
