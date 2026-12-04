@@ -1,9 +1,7 @@
-# Notebook run artifacts (cloned code, weights, videos, fetched helpers)
-artifacts/
-ov_models/
-results/
-BoT-SORT_repo/
-weights/
+# Notebook run artifacts (cloned code, downloads, IRs, results, fetched helpers)
+model/
+data/
+output/
 *.pth
 *.pth.tar
 *.mp4

@@ -5,8 +5,8 @@ SBS-S50 appearance network + BoT-SORT tracker (camera-motion compensation, Kalma
 Everything that is not a network (pre/post-processing, crops, GMC, tracker, MOT17 protocol, video test) lives here,
 so every backend / precision runs the identical host pipeline; it mirrors the official ``tools/track.py`` exactly.
 
-All downloaded inputs live under this notebook folder (``BoT-SORT_repo/``, ``weights/``); environment
-variables are the only way to point elsewhere:
+All downloaded inputs follow the repository layout: checkpoints under ``model/``, the sample video under ``data/``,
+generated results under ``output/`` (see the notebook); environment variables are the only way to point elsewhere:
     BOTSORT_REPO, BOTSORT_DET_WEIGHTS, BOTSORT_REID_WEIGHTS, MOT17_TRAIN, VIDEO_1
 """
 
@@ -28,9 +28,11 @@ warnings.filterwarnings("ignore")  # torch.jit / .grad warnings print site-packa
 
 # ----------------------------------------------------------------------------------------------------------- paths
 NB_DIR = Path(__file__).resolve().parent
+MODEL_DIR = NB_DIR / "model"  # checkpoints and OpenVINO IRs
+DATA_DIR = NB_DIR / "data"  # downloaded sample video
 REPO_URL = "https://github.com/NirAharon/BoT-SORT.git"
 REPO_SHA = "251985436d6712aaf682aaaf5f71edb4987224bd"  # pinned default-branch tip (last commit 2022-10-30)
-REPO = Path(os.environ.get("BOTSORT_REPO", NB_DIR / "BoT-SORT_repo"))
+REPO = Path(os.environ.get("BOTSORT_REPO", DATA_DIR / "BoT-SORT_repo"))
 
 # official weights (Google Drive ids from the ByteTrack / BoT-SORT model zoos)
 DET_WEIGHTS_GDRIVE = "1P4mY0Yyd3PPTybgZkjMYhFri88nTmJX5"  # bytetrack_x_mot17.pth.tar (BoT-SORT uses ByteTrack's MOT17 YOLOX-X)
@@ -45,13 +47,13 @@ VIDEO_USER_AGENT = "openvino-notebooks-bot-sort/1.0 (sample video download)"
 VIDEO_ATTRIBUTION = 'CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User:Nesnad, Wikimedia Commons'
 
 
-def find_file(name: str, env: Optional[str] = None, subdirs: Tuple[str, ...] = ("", "weights", "pretrained", "videos", "data")) -> Path:
+def find_file(name: str, env: Optional[str] = None, subdirs: Tuple[str, ...] = ("", "model", "weights", "pretrained", "data")) -> Path:
     """First existing ``<notebook folder>/<subdir>/<name>``; ``env`` overrides.
 
     :param name: file name to look for
     :param env: environment variable that, if set, gives the path directly
     :param subdirs: sub-folders searched under the notebook folder
-    :returns: resolved path (or ``<notebook folder>/weights/<name>`` if nothing exists yet)
+    :returns: resolved path (or ``<notebook folder>/model/<name>`` if nothing exists yet)
     """
     if env and os.environ.get(env):
         return Path(os.environ[env]).expanduser().resolve()
@@ -59,7 +61,7 @@ def find_file(name: str, env: Optional[str] = None, subdirs: Tuple[str, ...] = (
         p = NB_DIR / sd / name
         if p.exists():
             return p.resolve()
-    return NB_DIR / "weights" / name
+    return MODEL_DIR / name
 
 
 def find_mot17() -> Path:
@@ -137,7 +139,8 @@ def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
     Source: Wikimedia Commons, CC BY-SA 4.0 (see ``VIDEO_ATTRIBUTION``).
     """
     global VIDEO_1
-    out = NB_DIR / name
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    out = DATA_DIR / name
     if out.exists():
         VIDEO_1 = out
         return out
@@ -146,7 +149,7 @@ def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
 
     import imageio_ffmpeg
 
-    webm = (NB_DIR / name).with_suffix(".webm")
+    webm = (DATA_DIR / name).with_suffix(".webm")
     if not webm.exists():
         print(f"downloading free-license sample video ({VIDEO_ATTRIBUTION})")
         # Wikimedia Commons returns 403 to the default urllib user agent, so send a descriptive one.
@@ -405,7 +408,8 @@ def torch_runner(model, device, dtype) -> Callable[[np.ndarray], np.ndarray]:
 
 
 def ov_runner(core, xml, device: str = "GPU", **props) -> Callable[[np.ndarray], np.ndarray]:
-    """Sync single-request OpenVINO runner (``PERFORMANCE_HINT=LATENCY``); ``run.exec_precision`` = GPU execution precision."""
+    """Sync single-request OpenVINO runner (``PERFORMANCE_HINT=LATENCY``); ``run.exec_precision`` = the
+    ``INFERENCE_PRECISION_HINT`` the plugin actually compiled with."""
     cm = core.compile_model(str(xml), device, {"PERFORMANCE_HINT": "LATENCY", **props})
     req = cm.create_infer_request()
 
@@ -413,7 +417,7 @@ def ov_runner(core, xml, device: str = "GPU", **props) -> Callable[[np.ndarray],
         req.infer({0: x})
         return req.get_output_tensor(0).data.copy()
 
-    run.exec_precision = cm.get_property("INFERENCE_PRECISION_HINT").get_type_name() if device.startswith("GPU") else "n/a"
+    run.exec_precision = cm.get_property("INFERENCE_PRECISION_HINT").get_type_name()
     run.desc = f"ov-{device}-{Path(xml).parent.name}-exec{run.exec_precision}"
     return run
 
@@ -722,7 +726,7 @@ def accuracy_control_validation(reid_run: Callable, cfg: dict, seqs=("MOT17-09-F
             rows, *_ = track_sequence(run, enc, seq, cfg)
             gt = mm.io.loadtxt(str(gt_dir / f"{seq['name']}.txt"), fmt="mot15-2D", min_confidence=1)
             gt = gt[gt.index.get_level_values(0) <= len(seq["frames"])]
-            ts = pd.DataFrame([[f, i, *b, 1, -1, -1, -1] for f, i, b, _ in rows],
+            ts = pd.DataFrame([[f, i, *b, 1, -1, -1, -1] for f, t in enumerate(rows, 1) for i, b, _ in t],
                               columns=["FrameId", "Id", "X", "Y", "Width", "Height", "Confidence", "ClassId", "Visibility", "unused"]).set_index(["FrameId", "Id"])
             accs.append(mm.utils.compare_to_groundtruth(gt, ts, "iou", distth=0.5))
         mota = 100 * float(mm.metrics.create().compute_many(accs, metrics=["mota"], generate_overall=True).loc["OVERALL", "mota"])

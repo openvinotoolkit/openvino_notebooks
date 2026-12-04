@@ -1,8 +1,11 @@
 # Convert and Optimize BoT-SORT multi-object tracking with OpenVINO™
 
 <p align="center" width="100%">
-    <img width="60%" src="bot-sort.gif">
+    <img width="60%" src="bot-sort.gif" alt="Sample video frames with BoT-SORT tracking: people and a dog followed by ID-labelled boxes">
 </p>
+
+*Preview: frames of the sample video (CC BY-SA 4.0, see Licenses) tracked by the OpenVINO FP16 pipeline; the preview
+itself is derived from that video under the same license.*
 
 [BoT-SORT](https://github.com/NirAharon/BoT-SORT) ([paper](https://arxiv.org/abs/2206.14651)) is a state-of-the-art
 multi-object tracking pipeline built from **two neural networks** plus a host-side tracker: a YOLOX-X person detector
@@ -41,8 +44,13 @@ local copies.
 The sample video is downloaded at runtime from Wikimedia Commons:
 ["Pro dog walker - Tokyo - 2024 Nov 1"](https://commons.wikimedia.org/wiki/File:Pro_dog_walker_-_Tokyo_-_2024_Nov_1.webm)
 by User:Nesnad, licensed **CC BY-SA 4.0**. The MOT17 dataset is **optional** and not redistributed here — provide the
-MOT17 FRCNN train sequences (set `MOT17_TRAIN`) to enable the MOTA / IDF1 accuracy sections; the video demo,
-quantization and benchmarks run without it. Tracking output videos are written to a local `artifacts/video/` folder.
+MOT17 FRCNN train sequences (set `MOT17_TRAIN`) to enable the MOTA / IDF1 accuracy sections; without it the notebook
+still runs end to end, and MOT17 is never required or shown for anything else. Tracking output videos are written to
+`output/video/`.
+
+**Tested with**: Ubuntu 24.04, Python 3.12, OpenVINO 2026.5, NNCF 3.5.0, PyTorch 2.15 (CPU build), on an Intel Arc GPU.
+With quantization enabled (the default) Run All takes roughly 10 minutes on a GPU machine; quantization can be skipped
+with the checkbox in the quantization section.
 
 ## Licenses
 
