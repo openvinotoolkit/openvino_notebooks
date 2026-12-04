@@ -448,6 +448,22 @@
   "422f257a584e": {
    "attempts": [
     {
+     "action": "Draft PR capping transformers[sentencepiece]>=4.45,<5.16 in the pip install cell of text-to-speech-genai.ipynb (the 2026-12-02 PR is not visible in open PR search or tracked history).",
+     "applied_learning": "Reused the lesson to compare optimum-intel setup.py bound (still transformers>=4.51,<5.16 at HEAD) with the newest transformers (5.25.1) in the log.",
+     "confidence": "medium",
+     "date": "2026-12-04",
+     "dead_ends": "A local pip 24.0 dry-run could not complete because the sandbox blocks download.pytorch.org (TLS interception); repro not repeated.",
+     "lesson": "When a notebook installs git HEAD of optimum-intel together with unpinned transformers, compare the setup.py transformers upper bound with the newest PyPI release before proposing a cap; unverified on Windows and py3.11 resolution.",
+     "next_step": "After merge verify the nightly passes on all four configs; drop the cap when optimum-intel allows transformers 5.16+.",
+     "nightly_run_id": 47237376562,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47237376562",
+     "outcome": "pr",
+     "prior_feedback": "Memory note 2026-12-02 proposed the same cap as a PR; no PR is visible in tracked history, so its outcome is unknown and the failure recurred on 12-03 and 12-04.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47264034966",
+     "root_cause": "Newest transformers release (5.25.1) exceeds the transformers<5.16 bound of git-HEAD optimum-intel, so pip backtracks through gradio and datasets deps down to sdist builds (numpy distutils failure); continues the 2026-12-02 finding on all 4 configs.",
+     "self_assessment": "Supported by log (transformers 5.25.1 selected then backtracking to 5.15.1) and the optimum-intel setup.py bound; check_notebooks.py and JSON validation passed; the pip resolution and notebook were not executed locally."
+    },
+    {
      "action": "Draft PR capping transformers[sentencepiece]>=4.45,<5.16 in the pip install cell of text-to-speech-genai.ipynb.",
      "applied_learning": "Traced secondary build errors (numpy distutils, pyarrow sdist) back to the earlier resolver backtracking trigger.",
      "confidence": "medium",
@@ -469,9 +485,9 @@
    "exception_type": "CalledProcessError",
    "first_seen": "2026-12-02",
    "headline": "CalledProcessError: Command '['/__w/openvino_notebooks/openvino_notebooks/notebooks/text-to-speech-genai/.venv/bin/python', '-m', 'pip', 'install', '-U', 'transformers[sentencepiece]>=4.45', 'soundfile', 'torch==2.11.*', 'torchaudio==2.11.*', 'torchvision==0.26.*', 'datasets<4.0.0', 'librosa', 'spe\u2026",
-   "investigations": 1,
+   "investigations": 2,
    "kind": "error",
-   "last_seen": "2026-12-02",
+   "last_seen": "2026-12-04",
    "notebooks": [
     "notebooks/text-to-speech-genai/text-to-speech-genai.ipynb"
    ]
@@ -681,6 +697,22 @@
   "64cb511b0b0f": {
    "attempts": [
     {
+     "action": "Draft PR adding transformers==4.53.3 and huggingface-hub<1.0 to the first %pip install line in glm4.1-v-thinking.ipynb so kernels is never installed.",
+     "applied_learning": "Used the lesson to check what installs kernels; dry-run with report showed optimum alone resolves transformers 5.26.0 and kernels 0.19.1 while adding the pins does not install kernels.",
+     "confidence": "medium",
+     "date": "2026-12-04",
+     "dead_ends": "Pinning kernels directly was not chosen because pinning transformers avoids the dependency altogether; the kernels 0.19.1 metadata confirms the hub>=1.32 requirement.",
+     "lesson": "For import errors from optional packages, use pip install --dry-run --report on each install line separately to find which line brings in the package; the venv ordering matters because later pins do not uninstall extras.",
+     "next_step": "After merge confirm nightly passes on py3.11-3.13; check the other pip lines still resolve to hub 0.36.",
+     "nightly_run_id": 47237376562,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47237376562",
+     "outcome": "pr",
+     "prior_feedback": "Memory note 2026-12-02 (issue, medium) suspected kernels but could not identify the source; this run found it with pip dry-run reports.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47264034966",
+     "root_cause": "The first install line resolves optimum==1.27.* without a transformers bound, which pulls transformers 5.x with kernels 0.19.x requiring huggingface-hub>=1.32; later pins to transformers 4.53.3 and huggingface-hub<1.0 do not remove the already installed kernels, so transformers import fails in optimum-cli.",
+     "self_assessment": "Supported by pip 24.0 dry-run reports (optimum==1.27.* alone gives transformers 5.26.0 + kernels 0.19.1; with pins no kernels) and log traceback; the glm4v optimum-intel fork and the full notebook were not run; the later install lines were only partly resolved in a dry run."
+    },
+    {
      "action": "Filed issue with suggested fix to pin kernels or remove it from the notebook venv.",
      "applied_learning": "Traced the optimum-cli ImportError to the dependency chain rather than the CalledProcessError.",
      "confidence": "medium",
@@ -702,9 +734,9 @@
    "exception_type": "CalledProcessError",
    "first_seen": "2026-12-02",
    "headline": "CalledProcessError: Command '['optimum-cli', 'export', 'openvino', '--model', 'tiny-random-glm4v', 'tiny-random-glm4v/INT4', '--task', 'image-text-to-text', '--weight-format', 'int4', '--group-size', '-1', '--ratio', '0.8']' returned non-zero exit status 1.",
-   "investigations": 1,
+   "investigations": 2,
    "kind": "error",
-   "last_seen": "2026-12-02",
+   "last_seen": "2026-12-04",
    "notebooks": [
     "notebooks/glm4.1-v-thinking/glm4.1-v-thinking.ipynb"
    ]
@@ -744,6 +776,48 @@
     "notebooks/qwen3-embedding/qwen3-reranker.ipynb",
     "notebooks/stable-diffusion-text-to-image/stable-diffusion-text-to-image.ipynb",
     "notebooks/vjepa-2.1/vjepa2-video-embeddings.ipynb"
+   ]
+  },
+  "6a79d28cbfad": {
+   "attempts": [
+    {
+     "action": "Filed an issue labeled for infrastructure follow-up asking maintainers to check runner ov-dmz-16 and re-run the batch.",
+     "applied_learning": "Separated the runner/infrastructure cause from notebook defects as in earlier practice.",
+     "confidence": "medium",
+     "date": "2026-12-04",
+     "dead_ends": "No notebook change can address a runner shutdown; CI files are out of scope.",
+     "lesson": "For infra groups where the job ends with a runner shutdown signal, check the previous night pass status of the same notebooks to confirm transience before proposing notebook changes; cause of the shutdown stays unknown without runner logs.",
+     "next_step": "Re-run the dgpu batch_0 job; if the shutdown recurs check runner service stability and job duration limits on ov-dmz-16.",
+     "nightly_run_id": 47237376562,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47237376562",
+     "outcome": "issue",
+     "prior_feedback": "none available: no earlier note for this signature; related notes cover other job-level failures with different causes.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47264034966",
+     "root_cause": "The dgpu-ubuntu-22.04-py3.11 job was canceled by a runner shutdown signal (runner ov-dmz-16) while testing stable-diffusion-v3-torch-fx, so 12 later notebooks never ran; infrastructure, not notebook code.",
+     "self_assessment": "Supported by the job log extract (shutdown signal then context canceled); not verifiable whether the runner was preempted or stopped manually; no fix attempted."
+    }
+   ],
+   "category": "infra",
+   "error_class": "no_fragment",
+   "exception_type": "",
+   "first_seen": "2026-12-04",
+   "headline": "no_fragment",
+   "investigations": 1,
+   "kind": "infra",
+   "last_seen": "2026-12-04",
+   "notebooks": [
+    "notebooks/cosyvoice3-tts/cosyvoice3-tts.ipynb",
+    "notebooks/darkir-image-restoration/darkir-image-restoration.ipynb",
+    "notebooks/florence2/florence2.ipynb",
+    "notebooks/flux.2-klein/flux.2-klein.ipynb",
+    "notebooks/hunyuan-ocr/hunyuan-ocr.ipynb",
+    "notebooks/hunyuan-translation/hunyuan-translation.ipynb",
+    "notebooks/llm-code-assistant/llm-code-assistant.ipynb",
+    "notebooks/mineru2.5/mineru2.5.ipynb",
+    "notebooks/minicpm-v-4.7/minicpm-v-4.7.ipynb",
+    "notebooks/paddleocr_vl/paddleocr_vl.ipynb",
+    "notebooks/rmbg-background-removal/rmbg-background-removal.ipynb",
+    "notebooks/stable-diffusion-v3-torch-fx/stable-diffusion-v3-torch-fx.ipynb"
    ]
   },
   "6c787cc69cfd": {
@@ -1422,6 +1496,37 @@
     "notebooks/cosyvoice3-tts/cosyvoice3-tts.ipynb"
    ]
   },
+  "cf4b8553dbbc": {
+   "attempts": [
+    {
+     "action": "Filed a suspected-transient issue listing the single affected pair and suggesting a re-run and, if it recurs, retry or timeout handling in the download step.",
+     "applied_learning": "Kept network/proxy failures separate from notebook defects and did not reuse the 403 diagnosis.",
+     "confidence": "low",
+     "date": "2026-12-04",
+     "dead_ends": "No code fix attempted: one-night single-config failure with no evidence of a notebook defect; ModelScope 403 issue 53783afa3cdf has a different symptom.",
+     "lesson": "For a new single-config network timeout to a ModelScope CDN, wait for a second night of the same failure before proposing retry or mirror changes; applies while the failure stays isolated.",
+     "next_step": "Re-run the notebook; if it recurs on several nights, consider mirroring checkpoints or adding retries to the download step in the notebook.",
+     "nightly_run_id": 47237376562,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47237376562",
+     "outcome": "issue",
+     "prior_feedback": "none available: no earlier note for this signature; related 53783afa3cdf is a 403 on GPU runners, not a timeout.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47264034966",
+     "root_cause": "Read timeout from cdn-lfs-cn-1.modelscope.cn while downloading a GDRNPP checkpoint on cpu-ubuntu-22.04-py3.12 only; new tonight, looks like transient network or CDN slowness; the notebook download helper timeout behavior was not changed.",
+     "self_assessment": "Supported by the ReadTimeoutError traceback; unverified whether other configs would pass since only one config ran this notebook in the failing list; no fix attempted."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "network",
+   "exception_type": "ConnectionError",
+   "first_seen": "2026-12-04",
+   "headline": "ConnectionError: HTTPSConnectionPool(host='cdn-lfs-cn-1.modelscope.cn', port=443): Read timed out.",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-04",
+   "notebooks": [
+    "notebooks/gdrnpp-full-pipeline/gdrnpp-full-pipeline.ipynb"
+   ]
+  },
   "d58898027fa5": {
    "attempts": [
     {
@@ -1576,6 +1681,22 @@
   "f5a035f89961": {
    "attempts": [
     {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the request ID changes the signature.",
+     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
+     "confidence": "high",
+     "date": "2026-12-04",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 47237376562,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47237376562",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-02 reached the same none outcome; issue 3879 is still open, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47264034966",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
+     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
+    },
+    {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; only the Request ID changes the signature.",
      "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name.",
      "confidence": "high",
@@ -1606,32 +1727,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46582259135",
      "root_cause": "snapshot_download of gated HF repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
      "self_assessment": "Supported by 401 GatedRepoError on same repo and 5 nights of history; no fix attempted."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the Request ID changes the signature each night.",
-     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate; current group.md shows the same repo and 401.",
-     "confidence": "high",
-     "date": "2026-11-30",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 46329003176,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46329003176",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-11-28 reached the same none outcome; issue 3879 is still open with no maintainer response, so nothing is validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46351749312",
-     "root_cause": "snapshot_download of the gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 9 configs because the CI runner has no authorized token; same repo-level cause as open issue 3879.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo, the 4-night history and issue 3879; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b0f731f-7cb35ba34a7776cc0312138e;9a861d26-6ed4-4c31-801f-6029915a8925) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
-   "investigations": 8,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b121b51-6942e4bd03e45bec69885b37;5e8c04b7-1c5c-4dbe-ab5b-e0f9eb5bf6f0) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
+   "investigations": 9,
    "kind": "error",
-   "last_seen": "2026-12-02",
+   "last_seen": "2026-12-04",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
