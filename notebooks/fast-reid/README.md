@@ -48,11 +48,12 @@ first run from the official FastReID model zoo and its SHA-256 checksum is verif
 checkpoint was trained on the **Market-1501** dataset, and the optimization highlighted in the notebook is INT8
 **weight-only** quantization (`nncf.compress_weights`), which needs no calibration dataset.
 
-MOT17 is **optional**, not redistributed here, and **used for quantization only**: set `REID_DATA` to a MOT17
-`train` folder to calibrate INT8 quantization on real person crops. The notebook does not evaluate accuracy on
-MOT17 and shows no MOT17 image or metric. Without `REID_DATA`, INT8 is calibrated on augmented copies of the
-sample crops, which lets the notebook run end to end; the weight-only quantized models are unaffected, as they
-need no calibration data at all.
+INT8 quantization is **optional**, not redistributed here, and calibrated on data you supply: set `REID_DATA` to a
+folder of person crop images, or to a MOT17 `train` folder, which in that case is **used for quantization only** -
+the notebook does not evaluate accuracy on MOT17 and shows no MOT17 image or metric. Without `REID_DATA`, INT8 is
+calibrated on augmented copies of the sample crops, which lets the notebook run end to end; that INT8 model is
+validated as an in-sample sanity check only, and its benchmark numbers are speed only. The weight-only quantized
+models are unaffected, as they need no calibration data at all.
 
 ### Licenses
 
