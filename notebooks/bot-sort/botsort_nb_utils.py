@@ -24,7 +24,10 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 import cv2
 import numpy as np
 
-warnings.filterwarnings("ignore")  # torch.jit / .grad warnings print site-packages paths
+# torch.jit / .grad warnings print site-packages paths; suppress only torch's own
+# warnings so OpenVINO / NNCF diagnostics stay visible.
+warnings.filterwarnings("ignore", category=UserWarning, module=r"torch(\..*)?")
+warnings.filterwarnings("ignore", category=FutureWarning, module=r"torch(\..*)?")
 
 # ----------------------------------------------------------------------------------------------------------- paths
 NB_DIR = Path(__file__).resolve().parent
@@ -43,6 +46,7 @@ REID_WEIGHTS_SHA256 = "eb2e83afe774c85f20b735a7fabc423659c022387187eba449419c18d
 
 # free-license sample video (Wikimedia Commons, CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User:Nesnad)
 VIDEO_URL = "https://upload.wikimedia.org/wikipedia/commons/0/0c/Pro_dog_walker_-_Tokyo_-_2024_Nov_1.webm"
+VIDEO_SHA256 = "4e75c2c36b8465c270101ae4bafaeea54358165b44971739d8d5c8290812129e"  # pinned Wikimedia file revision
 VIDEO_USER_AGENT = "openvino-notebooks-bot-sort/1.0 (sample video download)"
 VIDEO_ATTRIBUTION = 'CC BY-SA 4.0, "Pro dog walker - Tokyo - 2024 Nov 1" by User:Nesnad, Wikimedia Commons'
 
@@ -99,7 +103,9 @@ def ensure_repo(repo: Path = REPO) -> Path:
         print(f"cloning {REPO_URL}@{REPO_SHA[:12]} -> {rel(repo)}")
         # fetch only the pinned commit, so a moving default branch can never change what is executed
         subprocess.run(["git", "init", "-q", str(repo)], check=True)
-        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", REPO_URL], check=True)
+        # "remote add" would fail on a retry after an interrupted first run; "set-url" works either way
+        subprocess.run(["git", "-C", str(repo), "remote", "add", "origin", REPO_URL], check=False)
+        subprocess.run(["git", "-C", str(repo), "remote", "set-url", "origin", REPO_URL], check=True)
         subprocess.run(["git", "-C", str(repo), "fetch", "-q", "--depth", "1", "origin", REPO_SHA], check=True)
         subprocess.run(["git", "-C", str(repo), "checkout", "-q", "FETCH_HEAD"], check=True)
     return repo
@@ -150,12 +156,25 @@ def ensure_video(name: str = "dog_walker_tokyo.mp4") -> Path:
     import imageio_ffmpeg
 
     webm = (DATA_DIR / name).with_suffix(".webm")
+    if webm.exists() and _sha256(webm) != VIDEO_SHA256:
+        print(f"cached {webm.name} does not match the pinned SHA-256, re-downloading")
+        webm.unlink()
     if not webm.exists():
         print(f"downloading free-license sample video ({VIDEO_ATTRIBUTION})")
         # Wikimedia Commons returns 403 to the default urllib user agent, so send a descriptive one.
         request = urllib.request.Request(VIDEO_URL, headers={"User-Agent": VIDEO_USER_AGENT})
-        with urllib.request.urlopen(request, timeout=60) as response, open(webm, "wb") as fh:  # nosec B310: fixed https URL
+        # download to *.part and rename only after the SHA-256 matches, so an interrupted
+        # run can never leave a partial file that later runs would reuse
+        part = webm.with_suffix(".webm.part")
+        with urllib.request.urlopen(request, timeout=60) as response, open(part, "wb") as fh:  # nosec B310: fixed https URL
             fh.write(response.read())
+        if _sha256(part) != VIDEO_SHA256:
+            part.unlink()
+            raise RuntimeError(
+                f"the downloaded sample video does not match the expected SHA-256 ({VIDEO_SHA256}); "
+                "the file may be corrupted or tampered with."
+            )
+        part.replace(webm)
     print(f"transcoding {webm.name} -> {out.name} (H.264)")
     subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-y", "-v", "error", "-i", str(webm),
                     "-c:v", "libx264", "-preset", "medium", "-crf", "23", "-pix_fmt", "yuv420p",
@@ -661,7 +680,7 @@ def track_sequence(det_run: Callable, encoder: Optional[ReIDEncoder], seq: dict,
 
 
 def mot_eval(det_run: Callable, reid_run: Optional[Callable], cfg: dict, tag: str, seqs: Optional[List[str]] = None,
-             max_frames: Optional[int] = None, out_root: Path = Path("results/accuracy"), verbose: bool = False) -> dict:
+             max_frames: Optional[int] = None, out_root: Path = Path("output/accuracy"), verbose: bool = False) -> dict:
     """Track MOT17 val-half with the given detector / ReID runners and score with motmetrics (as tools/track.py).
 
     :returns: metrics dict (MOTA, IDF1, IDs, FP, FN, ..., detector / ReID ms per frame, ReID batches per frame),
@@ -714,9 +733,9 @@ def accuracy_control_validation(reid_run: Callable, cfg: dict, seqs=("MOT17-09-F
     data = mot17_val_half(list(seqs))
     for s in data:
         s["frames"] = s["frames"][:frames]
-    gt_dir = Path("results/accuracy/_gt_accuracy_control")
+    gt_dir = Path("output/accuracy/_gt_accuracy_control")
 
-    def validation_fn(compiled_model, validation_subset) -> float:
+    def validation_fn(compiled_model, validation_subset):
         out = compiled_model.output(0)
         run = lambda x: np.asarray(compiled_model(x)[out])  # noqa: E731
         accs = []
@@ -726,12 +745,14 @@ def accuracy_control_validation(reid_run: Callable, cfg: dict, seqs=("MOT17-09-F
             rows, *_ = track_sequence(run, enc, seq, cfg)
             gt = mm.io.loadtxt(str(gt_dir / f"{seq['name']}.txt"), fmt="mot15-2D", min_confidence=1)
             gt = gt[gt.index.get_level_values(0) <= len(seq["frames"])]
+            _cols = ["FrameId", "Id", "X", "Y", "Width", "Height", "Confidence", "ClassId", "Visibility", "unused"]
             ts = pd.DataFrame([[f, i, *b, 1, -1, -1, -1] for f, t in enumerate(rows, 1) for i, b, _ in t],
-                              columns=["FrameId", "Id", "X", "Y", "Width", "Height", "Confidence", "ClassId", "Visibility", "unused"]).set_index(["FrameId", "Id"])
+                              columns=_cols).set_index(["FrameId", "Id"])
             accs.append(mm.utils.compare_to_groundtruth(gt, ts, "iou", distth=0.5))
         mota = 100 * float(mm.metrics.create().compute_many(accs, metrics=["mota"], generate_overall=True).loc["OVERALL", "mota"])
+        per_seq = [100 * float(mm.metrics.create().compute_many([a], metrics=["mota"], generate_overall=True).loc["OVERALL", "mota"]) for a in accs]
         print(f"[NNCF] MOTA = {mota:.2f}", flush=True)
-        return mota
+        return mota, per_seq
 
     return data, validation_fn
 
@@ -828,12 +849,26 @@ def draw_dets(img: np.ndarray, dets: np.ndarray, thr: float = 0.6) -> np.ndarray
     return out
 
 
+def video_head(video: Path, n: int) -> List[np.ndarray]:
+    """The first ``n`` consecutive frames of a video (a contiguous tracking window)."""
+    cap = cv2.VideoCapture(str(video))
+    frames = []
+    for _ in range(n):
+        ok, img = cap.read()
+        if not ok:
+            break
+        frames.append(img)
+    cap.release()
+    return frames
+
+
 def track_video(det_run: Callable, reid_run: Optional[Callable], cfg: dict, tag: str, video: Path = VIDEO_1,
-                out_dir: Path = Path("results/video"), max_frames: Optional[int] = None, write_mp4: bool = True,
-                cut_thresh: float = 35.0) -> dict:
+                out_dir: Path = Path("output/video"), max_frames: Optional[int] = None, write_mp4: bool = True,
+                cut_thresh: float = 35.0, frames: Optional[List[np.ndarray]] = None) -> dict:
     """Track a real video (no ground truth) with BoT-SORT's generic-video settings (ORB camera-motion compensation,
     tracker frame rate = video fps). Writes a half-resolution annotated MP4 and the tracks (JSON).
 
+    :param frames: track these consecutive frames instead of reading ``video`` (fps/W/H still come from the file)
     :returns: ``{"tracks": [{id: tlwh}], "cuts": [frame ids], "stats": {...}}``; shot cut = mean |grey diff| of
               160x90 thumbnails > ``cut_thresh``
     """
@@ -841,7 +876,10 @@ def track_video(det_run: Callable, reid_run: Optional[Callable], cfg: dict, tag:
     cap = cv2.VideoCapture(str(video))
     fps = cap.get(cv2.CAP_PROP_FPS) or 30
     W, H, N = int(cap.get(3)), int(cap.get(4)), int(cap.get(7))
-    N = min(N, max_frames) if max_frames else N
+    if frames is not None:
+        N = len(frames)
+    elif max_frames:
+        N = min(N, max_frames)
     enc = ReIDEncoder(reid_run, tuple(cfg["reid"]["input_hw"]), cfg["reid"]["batch"]) if reid_run else None
     tr = new_tracker(params, round(fps), enc)
     out_dir = Path(out_dir)
@@ -857,9 +895,12 @@ def track_video(det_run: Callable, reid_run: Optional[Callable], cfg: dict, tag:
         writer.send(None)
     tracks, cuts, prev, t_det, t0 = [], [], None, 0.0, time.perf_counter()
     for fid in range(1, N + 1):
-        ok, img = cap.read()
-        if not ok:
-            break
+        if frames is not None:
+            img = frames[fid - 1]
+        else:
+            ok, img = cap.read()
+            if not ok:
+                break
         g = cv2.cvtColor(cv2.resize(img, (160, 90)), cv2.COLOR_BGR2GRAY).astype(np.float32)
         if prev is not None and float(np.abs(g - prev).mean()) > cut_thresh:
             cuts.append(fid)
@@ -888,9 +929,6 @@ def track_video(det_run: Callable, reid_run: Optional[Callable], cfg: dict, tag:
     return {"tracks": tracks, "cuts": cuts, "stats": stats}
 
 
-def load_video_tracks(path) -> List[Dict[int, np.ndarray]]:
-    with open(path) as f:
-        return [{int(k): np.array(v) for k, v in t.items()} for t in json.load(f)["tracks"]]
 
 
 def video_agreement(ref_tracks, test_tracks) -> dict:
@@ -900,7 +938,8 @@ def video_agreement(ref_tracks, test_tracks) -> dict:
 
     def df(tr):
         rows = [[f, tid, *b, 1, -1, -1, -1] for f, t in enumerate(tr, 1) for tid, b in t.items()]
-        return pd.DataFrame(rows, columns=["FrameId", "Id", "X", "Y", "Width", "Height", "Confidence", "ClassId", "Visibility", "unused"]).set_index(["FrameId", "Id"])
+        _cols = ["FrameId", "Id", "X", "Y", "Width", "Height", "Confidence", "ClassId", "Visibility", "unused"]
+        return pd.DataFrame(rows, columns=_cols).set_index(["FrameId", "Id"])
 
     acc = mm.utils.compare_to_groundtruth(df(ref_tracks), df(test_tracks), "iou", distth=0.5)
     s = mm.metrics.create().compute(acc, metrics=["idf1", "mota", "num_switches"], name="x")
@@ -927,139 +966,10 @@ def video_contact_sheet(mp4, out_jpg, n: int = 6, cols: int = 3, width: int = 10
     return str(out_jpg)
 
 
-def plot_id_timeline(tracks, cuts, out_png, title: str, fps: Optional[float] = None) -> str:
-    """One row per track ID (sorted by birth) + red dashed shot cuts: long rows = stable IDs, short rows = ID switches."""
-    import matplotlib
-
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-
-    first = {}
-    for f, t in enumerate(tracks, 1):
-        for tid in t:
-            first.setdefault(tid, f)
-    row = {tid: y for y, tid in enumerate(sorted(first, key=first.get))}
-    fig, ax = plt.subplots(figsize=(14, max(3, min(12, 0.06 * len(row) + 2))))
-    pts = [(f, row[tid]) for f, t in enumerate(tracks, 1) for tid in t]
-    if pts:
-        xs, ys = zip(*pts)
-        ax.scatter(xs, ys, s=1, c=[(y % 20) / 20 for y in ys], cmap="tab20")
-    for c in cuts:
-        ax.axvline(c, color="red", ls="--", lw=0.6)
-    ax.set_xlabel("frame" + (f" ({fps:.0f} fps)" if fps else "") + " - red dashed = detected shot cut")
-    ax.set_ylabel("track ID (sorted by birth)")
-    ax.set_title(title)
-    ax.grid(alpha=0.2)
-    fig.tight_layout()
-    fig.savefig(str(out_png), dpi=110)
-    plt.close(fig)
-    return str(out_png)
 
 
-def video_preview(mp4, out_mp4, start_s: float = 0, duration_s: float = 10, width: int = 480) -> str:
-    """Small H.264 clip cut from an annotated MP4 (to embed in the notebook without bloating it)."""
-    import imageio_ffmpeg
-
-    src = Path(mp4) if Path(mp4).is_absolute() else NB_DIR / mp4
-    cap = cv2.VideoCapture(str(src))
-    fps = cap.get(cv2.CAP_PROP_FPS) or 30
-    cap.set(cv2.CAP_PROP_POS_FRAMES, int(start_s * fps))
-    ok, f = cap.read()
-    if not ok:
-        cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
-        ok, f = cap.read()
-    h, w = f.shape[:2]
-    W, H = width // 8 * 8, int(h * width / w) // 8 * 8
-    wr = imageio_ffmpeg.write_frames(str(out_mp4), (W, H), fps=fps, codec="libx264", quality=None,
-                                     output_params=["-crf", "30", "-preset", "veryfast"], macro_block_size=8)
-    wr.send(None)
-    for _ in range(int(duration_s * fps)):
-        if not ok:
-            break
-        wr.send(np.ascontiguousarray(cv2.resize(f, (W, H))[:, :, ::-1]))
-        ok, f = cap.read()
-    wr.close()
-    return str(out_mp4)
 
 
-# ----------------------------------------------------------------------------------------------------------- benchmarks
-def benchmark_torch(model, shape, dtype, device, api: str = "sync", nireq: int = 1, time_s: float = 15.0, name: str = "") -> dict:
-    """PyTorch benchmark with ``benchmark_app`` semantics (apples-to-apples with OpenVINO):
-
-    * api sync: 1 request; api async: ``nireq`` requests in flight (own device stream + pinned host buffers + thread each)
-    * every iteration: f32 host input -> device (cast to the compute dtype) -> forward -> f32 output back to the host
-    * first inference timed separately and excluded; runs for ``time_s`` seconds
-    * FPS = batch x iterations / duration; latency per request (AVERAGE is the primary number)
-    """
-    import statistics
-
-    import torch
-
-    acc = torch.xpu if device.type == "xpu" else (torch.cuda if device.type == "cuda" else None)
-    m = model.to(device).to(dtype).eval()
-    nireq = 1 if api == "sync" else nireq
-
-    class Req:
-        def __init__(self):
-            self.stream = acc.Stream() if acc else None
-            self.h_in = torch.from_numpy(np.random.rand(*shape).astype(np.float32))
-            if acc:
-                self.h_in = self.h_in.pin_memory()
-            self.d_raw = torch.empty(shape, dtype=torch.float32, device=device)
-            self.d_in = torch.empty(shape, dtype=dtype, device=device)
-            self.h_out, self.ev = None, acc.Event() if acc else None
-
-        def submit(self):
-            ctx = acc.stream(self.stream) if acc else torch.inference_mode()
-            with ctx, torch.inference_mode():
-                self.d_raw.copy_(self.h_in, non_blocking=True)
-                self.d_in.copy_(self.d_raw)
-                o = m(self.d_in).float()
-                if self.h_out is None:
-                    self.h_out = torch.empty(o.shape, dtype=o.dtype, pin_memory=bool(acc))
-                self.h_out.copy_(o, non_blocking=True)
-                if acc:
-                    self.ev.record(self.stream)
-
-        def wait(self):
-            if acc:
-                self.ev.synchronize()
-
-    reqs = [Req() for _ in range(nireq)]
-    t0 = time.perf_counter()
-    reqs[0].submit()
-    reqs[0].wait()
-    first_ms = (time.perf_counter() - t0) * 1000
-    for r in reqs:
-        r.submit()
-        r.wait()
-    lat, lock, stop = [], threading.Lock(), [0.0]
-
-    def worker(r):
-        loc = []
-        while (s := time.perf_counter()) < stop[0]:
-            r.submit()
-            r.wait()
-            loc.append((time.perf_counter() - s) * 1000)
-        with lock:
-            lat.extend(loc)
-
-    start = time.perf_counter()
-    stop[0] = start + time_s
-    if nireq == 1:
-        worker(reqs[0])
-    else:
-        th = [threading.Thread(target=worker, args=(r,)) for r in reqs]
-        [t.start() for t in th]
-        [t.join() for t in th]
-    dur = time.perf_counter() - start
-    res = {"name": name, "api": api, "nireq": nireq, "iterations": len(lat), "duration_s": dur, "first_inference_ms": first_ms,
-           "avg_ms": sum(lat) / len(lat), "median_ms": statistics.median(lat), "min_ms": min(lat), "max_ms": max(lat),
-           "fps": shape[0] * len(lat) / dur}
-    print(f"[ INFO ] {name} | {api} nireq={nireq} | First inference {first_ms:.1f} ms | Count {len(lat)} iterations | Duration {dur * 1000:.0f} ms")
-    print(f"[ INFO ] Latency: Average {res['avg_ms']:.2f} ms  Median {res['median_ms']:.2f}  Min {res['min_ms']:.2f}  Max {res['max_ms']:.2f}")
-    print(f"[ INFO ] Throughput: {res['fps']:.2f} FPS")
-    return res
 
 
 def parse_benchmark_log(text: str) -> dict:

@@ -55,7 +55,7 @@ with the checkbox in the quantization section.
 ## Licenses
 
 - [BoT-SORT](https://github.com/NirAharon/BoT-SORT) source code (cloned at runtime at a pinned commit, not
-  redistributed here): **MIT**; the vendored [FastReID](https://github.com/JingyiZhang/FastReID) code inside it:
+  redistributed here): **MIT**; the vendored [FastReID](https://github.com/JDAI-CV/fast-reid) code inside it:
   **Apache-2.0**.
 - `bytetrack_x_mot17.pth.tar` detector checkpoint (downloaded at runtime from the
   [ByteTrack](https://github.com/FoundationVision/ByteTrack) model zoo, SHA-256 verified): the ByteTrack repository is
