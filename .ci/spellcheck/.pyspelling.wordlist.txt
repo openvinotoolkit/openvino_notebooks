@@ -535,6 +535,7 @@ JuggernautXL
 Jupyter
 Jupyter's
 JupyterLab
+Kaggle
 kagglehub
 Kaiming
 Kalman
@@ -1182,6 +1183,7 @@ STAL
 stateful
 stdout
 STFT
+STG
 streamable
 strided
 Struct
@@ -1291,6 +1293,7 @@ Unet
 UNets
 Unimodal
 Unitree
+Unsloth
 unsqueeze
 Uparrow
 uparrow
@@ -1300,6 +1303,7 @@ Upcroft
 updo
 upsample
 upsampled
+upsampler
 upsamples
 upsampling
 upstreamed
@@ -1385,6 +1389,7 @@ WIKITQ
 Wofk
 WTQ
 wuerstchen
+WWB
 WuerstchenDiffNeXt
 Würstchen
 XAI
