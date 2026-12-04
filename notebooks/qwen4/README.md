@@ -20,7 +20,7 @@ The tutorial consists of the following steps:
 6. Continue a conversation.
 7. Describe a short video.
 8. Try speculative decoding with the model's multi-token prediction (MTP) head. It is turned off by default.
-9. Chat with the model in an interactive Gradio demo.
+9. Chat with the model about text, images and video in an interactive Gradio demo.
 
 ## Installation Instructions
 
