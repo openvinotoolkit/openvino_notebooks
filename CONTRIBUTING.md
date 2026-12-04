@@ -37,7 +37,7 @@ The goal of this document is to make it as easy as possible to contribute to the
 repository, while maintaining the quality and consistency of the notebooks in the repository.
 
 If you have a question, about the notebooks or about contributing to the repository, please create a
-[discussion](https://github.com/openvinotoolkit/openvino_notebooks/issues)!
+[discussion](https://github.com/openvinotoolkit/openvino_notebooks/discussions)!
 
 ## Design Decisions
 
@@ -484,5 +484,5 @@ token secret, or `/review-submission` comment is required.
 ## Help
 
 If you need help at any time, please open a
-[discussion](https://github.com/openvinotoolkit/openvino_notebooks/issues)! If you think one of the
+[discussion](https://github.com/openvinotoolkit/openvino_notebooks/discussions)! If you think one of the
 guidelines is too strict, or should not apply to you, feel free to ask about that too.
