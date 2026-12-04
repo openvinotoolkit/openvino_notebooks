@@ -1,7 +1,7 @@
 # Convert and Optimize FastReID person re-identification with OpenVINO™
 
 <p align="center" width="100%">
-    <img width="80%" src="fast-reid.png">
+    <img width="80%" src="fast-reid.png" alt="Five person crops extracted from the sample video by the HOG people detector built into OpenCV">
 </p>
 
 Person re-identification (ReID) answers the question "have I seen this person before?". A ReID network turns a cropped
@@ -30,7 +30,6 @@ Market-1501 SBS-R50 checkpoint on first run — and follows these steps:
 - Convert the model to OpenVINO FP32 and FP16 IR and verify it against PyTorch
 - Optimize the model with NNCF: INT8 post-training quantization, and INT8 weight-only
   quantization that needs no calibration data
-- Compare the retrieval accuracy (Rank-1/5/10, mAP, mINP) on a MOT17-derived benchmark
 - Compare the latency and throughput of all precisions with `benchmark_app`
 
 ## Installation Instructions
@@ -40,29 +39,28 @@ please refer to the [Installation Guide](https://github.com/openvinotoolkit/open
 
 The FastReID code and the checkpoint are downloaded automatically on first run; nothing from them is stored in this
 repository. The notebook is pinned to FastReID commit `c9bc3ce`. The five sample person crops are extracted at runtime
-from `people-detection.mp4`, a person-detection sample video publicly hosted on
-[storage.openvinotoolkit.org](https://storage.openvinotoolkit.org/data/test_data/videos/people-detection.mp4), using
-OpenCV's HOG people detector, so the default inputs do not come from a research-only dataset.
+from `people-detection.mp4`, a person-detection sample video publicly hosted on the
+[OpenVINO test data bucket](https://storage.openvinotoolkit.org/data/test_data/videos/people-detection.mp4), using
+the HOG people detector built into OpenCV, so the default inputs do not come from a research-only dataset.
 
 The model weights are **not redistributed** in this repository: the `market_sbs_R50.pth` checkpoint is fetched on
-first run from the official FastReID model zoo. The checkpoint was trained on the **Market-1501** dataset, and the
-optimization highlighted in the notebook is INT8 **weight-only** quantization (`nncf.compress_weights`), which needs
-no calibration dataset.
+first run from the official FastReID model zoo and its SHA-256 checksum is verified before it is loaded. The
+checkpoint was trained on the **Market-1501** dataset, and the optimization highlighted in the notebook is INT8
+**weight-only** quantization (`nncf.compress_weights`), which needs no calibration dataset.
 
-Market-1501 and MOT17 are **optional** and not redistributed here: set `REID_DATA` to a MOT17 `train`
-folder to calibrate INT8 quantization on real person crops and to measure the retrieval accuracy
-(Rank-1/5/10, mAP, mINP) of all models on a benchmark built from the MOT17 ground truth. Without
-`REID_DATA`, INT8 is calibrated on augmented copies of the sample crops, which lets the notebook run
-end to end but makes its INT8 accuracy numbers not meaningful; the weight-only quantized models are
-unaffected, as they need no calibration data at all.
+MOT17 is **optional**, not redistributed here, and **used for quantization only**: set `REID_DATA` to a MOT17
+`train` folder to calibrate INT8 quantization on real person crops. The notebook does not evaluate accuracy on
+MOT17 and shows no MOT17 image or metric. Without `REID_DATA`, INT8 is calibrated on augmented copies of the
+sample crops, which lets the notebook run end to end; the weight-only quantized models are unaffected, as they
+need no calibration data at all.
 
 ### Licenses
 
 - FastReID code and model zoo: [Apache License 2.0](https://github.com/JDAI-CV/fast-reid/blob/master/LICENSE).
 - Market-1501 (training data of the checkpoint): released for research use; check
   its terms before any commercial use.
-- Sample video `people-detection.mp4`: publicly hosted OpenVINO test data from
-  [storage.openvinotoolkit.org](https://storage.openvinotoolkit.org/data/test_data/videos/people-detection.mp4).
+- Sample video `people-detection.mp4`: publicly hosted OpenVINO test data from the
+  [OpenVINO test data bucket](https://storage.openvinotoolkit.org/data/test_data/videos/people-detection.mp4).
 - MOT17 (optional, supplied by you): [CC BY-NC-SA 3.0](https://motchallenge.net/data/MOT17/), non-commercial.
 
 The notebook works on cropped images of whole bodies and does not perform face recognition or analyze demographics.

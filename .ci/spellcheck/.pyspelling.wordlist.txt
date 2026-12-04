@@ -694,7 +694,6 @@ minicpm
 MiniCPM
 MiniLM
 Ministral
-mINP
 mistralai
 MLLM
 MLLMs
@@ -1110,6 +1109,7 @@ selfattention
 serializable
 sft
 SGD
+SHA
 ShapeNet
 ShareGPT
 Shazeer
