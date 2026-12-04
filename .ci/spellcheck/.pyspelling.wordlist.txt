@@ -78,6 +78,7 @@ bboxes
 behaviour
 BEiT
 Belrose
+benchmarked
 Benchmarking
 benchmarking
 bernini
@@ -102,7 +103,10 @@ BLACKBOX
 BLEU
 blockwise
 BMP
+BN
 boolean
+BoT
+botsort
 bt
 builtins
 ByteDance
@@ -132,6 +136,7 @@ ChromaDB
 CHW
 Cifar
 CIN
+CityPersons
 cityscape
 Cityscapes
 Civitai
@@ -192,6 +197,7 @@ cpp
 cpu
 CPUs
 CRNN
+CrowdHuman
 CSV
 CTC
 CTM
@@ -341,6 +347,7 @@ enum
 ErnieImageTransformer
 espeak
 et
+ETHZ
 Evol
 EVS
 eXplainable
@@ -350,6 +357,7 @@ facto
 fastcomposer
 FastComposer
 FastDraft
+FastReID
 FastSAM
 Fbank
 FC
@@ -396,12 +404,14 @@ gcc
 GEC
 GELAN
 GELU
+GeM
 Gemma
 gemma
 genai
 genAI
 GenerationConfig
 GenerationMixin
+GFLOP
 GGUF
 Girshick
 Gitee
@@ -651,6 +661,7 @@ macOS
 Magika
 Mahalanobis
 Mamou
+mAP
 Mapillary
 Markovian
 Martyniuk
@@ -1041,6 +1052,7 @@ Resampler
 rescale
 rescaling
 Rescaling
+ResNeSt
 ResNet
 resnet
 RetinaFace
@@ -1078,6 +1090,7 @@ saliency
 sam
 SAMI
 SavedModel
+SBS
 scalability
 Scalable
 scalable
@@ -1101,6 +1114,7 @@ selfattention
 serializable
 sft
 SGD
+SHA
 ShapeNet
 ShareGPT
 Shazeer
@@ -1237,6 +1251,7 @@ TorchScript
 torchvision
 TorchVision
 tput
+transcoded
 transformative
 TRansformers
 TrigFlow
@@ -1298,6 +1313,7 @@ Vec
 vec
 VectorStore
 VegaRT
+vendored
 verovio
 videpth
 ViFM
@@ -1342,6 +1358,7 @@ VQVAE
 VRAM
 VTI
 walkthrough
+warmup
 Wav
 wav
 waveform
