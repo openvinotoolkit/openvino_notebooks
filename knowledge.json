@@ -1651,6 +1651,37 @@
     "notebooks/cosyvoice3-tts/cosyvoice3-tts.ipynb"
    ]
   },
+  "eaaca6f8d00f": {
+   "attempts": [
+    {
+     "action": "Filed an issue, no code change; same URL pattern failed once before in glm-ocr (issue 3951) and the same cat.png URL is used by many passing notebooks.",
+     "applied_learning": "Applied wait-for-recurrence lesson from 3951 so no speculative PR; kept separate from 8dca7088d0f8 since notebook, runner type and URL differ.",
+     "confidence": "medium",
+     "date": "2026-12-05",
+     "dead_ends": "Rehosting assets on first night would be speculative; no package difference between failing and passing configs; sandbox cannot reach the URL.",
+     "lesson": "For a 403 from the GitHub asset S3 host on GPU self-hosted jobs only while the CPU job passes, suspect runner egress/throttling and count recurrences per runner type before rehosting; unverified without response headers.",
+     "next_step": "Check whether the next night repeats on GPU runners; if so add retry in notebook_utils download_file for 403 on signed redirects or host assets in repo/storage.openvinotoolkit.org.",
+     "nightly_run_id": 47454055956,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47454055956",
+     "outcome": "issue",
+     "prior_feedback": "Issue 3951 (sig 8dca7088d0f8) filed 2026-12-01 for similar S3 403 on glm-ocr; open, no maintainer feedback or validation.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47482466101",
+     "root_cause": "qwen4 download_file got HTTP 403 from the signed github-production-user-asset S3 redirect for the cat.png URL on dgpu and igpu py3.11 jobs, while the cpu py3.11 job passed with identical packages; likely host throttling or self-hosted runner egress, unverified.",
+     "self_assessment": "Supported: 403 in log on two GPU configs, CPU sibling passed, no package diff. Unverified: why S3 returned 403; notebook not executed; qwen4 only first run tonight so no history."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "Exception",
+   "first_seen": "2026-12-05",
+   "headline": "Exception: 403 Client Error: Forbidden for url: https://github-production-user-asset-6210df.s3.amazonaws.com/29454499/319483352-d5fbbd1a-d484-415c-88cb-9986625b7b11.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=AKIAVCODYLSA53PQK4ZA%2F20261205%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261\u2026",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-05",
+   "notebooks": [
+    "notebooks/qwen4/qwen4.ipynb"
+   ]
+  },
   "f30731155e82": {
    "attempts": [
     {
@@ -1680,6 +1711,22 @@
   },
   "f5a035f89961": {
    "attempts": [
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
+     "confidence": "high",
+     "date": "2026-12-05",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 47454055956,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47454055956",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-04 reached the same none outcome; issue 3879 still open, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47482466101",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879 (sig 06076a94bfde); only Request ID differs.",
+     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
+    },
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the request ID changes the signature.",
      "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
@@ -1711,32 +1758,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46809453779",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 9 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the Request ID changes the signature.",
-     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name.",
-     "confidence": "high",
-     "date": "2026-12-01",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 46546517520,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46546517520",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-11-30 reached the same none outcome; issue 3879 still open, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46582259135",
-     "root_cause": "snapshot_download of gated HF repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
-     "self_assessment": "Supported by 401 GatedRepoError on same repo and 5 nights of history; no fix attempted."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b121b51-6942e4bd03e45bec69885b37;5e8c04b7-1c5c-4dbe-ab5b-e0f9eb5bf6f0) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
-   "investigations": 9,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1362a3-13b00df57edd6c071899aaa4;577368e9-d2a6-41de-9cc3-ebaa3d3a1209) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
+   "investigations": 10,
    "kind": "error",
-   "last_seen": "2026-12-04",
+   "last_seen": "2026-12-05",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
