@@ -14,6 +14,7 @@ import validate_notebooks
 from nightly_report import fragment as fragment_module
 from nightly_report.constants import SkipReason
 from nightly_report.fragment import env_id_for, parse_pip_freeze
+from nightly_report.error_parser import analyze_failure
 from nightly_report.report_common import Warnings
 from nightly_report.results import ResultCollector
 from nightly_report.workflow import job_ignore_lists, workflow_job_spec
@@ -145,6 +146,117 @@ def test_run_subprocess_harness_error(tmp_path, monkeypatch):
 
     retcode, _ = run_subprocess_with_timeout(["anything"], 60)
     assert retcode == -1
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("outcome", ["crash", "timeout", "pass"])
+def test_run_test_cell_diagnostics_are_opt_in(tmp_path, monkeypatch, capsys, restore_environ, enabled, outcome):
+    notebook = tmp_path / "demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "code", "source": "original()"}]}), encoding="utf-8")
+    patched = tmp_path / "test_demo.ipynb"
+    source = "patched_for_ci()\n\nprint('done')"
+    patched.write_text(
+        json.dumps({"cells": [{"cell_type": "markdown", "source": "# Demo"}, {"cell_type": "code", "source": source.splitlines(keepends=True)}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(validate_notebooks, "get_pip_package_version", lambda *args: "test-version")
+    monkeypatch.setattr(validate_notebooks, "collect_python_packages", lambda *args: None)
+    monkeypatch.setattr(validate_notebooks, "print_disk_usage", lambda *args: None)
+    run_process = run_subprocess_with_timeout
+
+    def fake_treon(cmd, timeout, **kwargs):
+        assert cmd == [Path(sys.executable), "-m", "treon", "--verbose", patched.name]
+        code = "import sys, time; print('Start executing cell 0'); print('Start executing cell 1', flush=True); "
+        code += {
+            "crash": "print('DeadKernelError: Kernel died'); sys.exit(7)",
+            "timeout": "time.sleep(30)",
+            "pass": "sys.exit(0)",
+        }[outcome]
+        return run_process([sys.executable, "-c", code], timeout, **kwargs)
+
+    monkeypatch.setattr(validate_notebooks, "run_subprocess_with_timeout", fake_treon)
+    log = tmp_path / "notebook.log"
+    _, retcode, _, _, _ = validate_notebooks.run_test(
+        notebook,
+        tmp_path,
+        timeout=1,
+        keep_artifacts=True,
+        report_dir=tmp_path,
+        log_file=log,
+        log_cell_on_failure=enabled,
+    )
+    assert retcode == {"crash": 7, "timeout": -42, "pass": 0}[outcome]
+    console, artifact = capsys.readouterr().out, log.read_text(encoding="utf-8")
+    if enabled and outcome != "pass":
+        block = artifact[artifact.index("[validate_notebooks cell] BEGIN") :]
+        assert block in console
+        assert "0001: patched_for_ci()" in block and "0003: print('done')" in block
+        assert "original()" not in block
+        analysis = analyze_failure(artifact, "timeout" if outcome == "timeout" else "failed")
+        assert analysis["cell_index"] == 1 and analysis["cell_source_excerpt"] == source
+    else:
+        assert "[validate_notebooks cell]" not in console + artifact
+
+
+@pytest.mark.parametrize("unwritable_log", [False, True])
+def test_cell_diagnostics_capture_tail_without_dashboard(tmp_path, capsys, unwritable_log):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "code", "source": "inference()"}]}), encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+    # Enough output to leave the last marker in the reader queue when the child exits; no final newline.
+    code = "import sys; sys.stdout.write('noise\\n' * 5000 + 'Start executing cell 0'); sys.exit(2)"
+    retcode, _ = run_subprocess_with_timeout([sys.executable, "-c", code], 30, cell_diagnostics=diagnostics, log_file=tmp_path if unwritable_log else None)
+    assert retcode == 2
+    assert "[validate_notebooks cell] 0001: inference()" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "marker,cell_type,source,reason",
+    [
+        (None, "code", "run()", "no Treon cell marker"),
+        (2, "code", "run()", "Treon appends unittest/doctest"),
+        (0, "markdown", "# Description", "not executable code"),
+        (0, "code", "", "not executable code"),
+    ],
+)
+def test_cell_diagnostics_do_not_guess_source(tmp_path, marker, cell_type, source, reason):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": cell_type, "source": source}]}), encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+    if marker is not None:
+        diagnostics.observe(f"Start executing cell {marker}\n")
+    block = diagnostics.format(-42, 30)
+    assert reason in block
+    assert "[validate_notebooks cell] 0001:" not in block
+
+
+@pytest.mark.parametrize("source", ["\n".join(f"line_{i}()" for i in range(81)), "x" + "\u03bb" * 9000], ids=["line-limit", "utf8-limit"])
+def test_cell_diagnostics_bound_source(tmp_path, source):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "code", "source": source}]}), encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+    diagnostics.observe("Start executing cell 0")
+    block = diagnostics.format(1, 30)
+    lines = [line.split(": ", 1)[1] for line in block.splitlines() if line.startswith("[validate_notebooks cell] 00")]
+    bounded = "\n".join(lines)
+    assert len(lines) <= 80 and len(bounded.encode("utf-8")) <= 16 * 1024
+    assert source.startswith(bounded) and "\ufffd" not in bounded
+    assert "Source truncated" in block
+
+
+@pytest.mark.parametrize("method", ["observe", "format"])
+def test_cell_diagnostic_failure_preserves_exit_code(tmp_path, monkeypatch, capsys, method):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text('{"cells": []}', encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+
+    def broken_format(*args):
+        raise ValueError("invalid cell source")
+
+    monkeypatch.setattr(diagnostics, method, broken_format)
+    retcode, _ = run_subprocess_with_timeout([sys.executable, "-c", "print('output'); raise SystemExit(7)"], 30, cell_diagnostics=diagnostics)
+    assert retcode == 7
+    assert "notebook cell diagnostics: ValueError: invalid cell source" in capsys.readouterr().out
 
 
 # --- prepare_test_plan ---------------------------------------------------------------------------------------------------
@@ -288,10 +400,23 @@ class FakeRunTest:
 
     def __init__(self):
         self.calls = []
+        self.log_cell_flags = []
 
-    def __call__(self, notebook_path, root, timeout=7200, keep_artifacts=False, report_dir=".", source_venv_path=None, log_file=None, stats=None):
+    def __call__(
+        self,
+        notebook_path,
+        root,
+        timeout=7200,
+        keep_artifacts=False,
+        report_dir=".",
+        source_venv_path=None,
+        log_file=None,
+        stats=None,
+        log_cell_on_failure=False,
+    ):
         name = Path(notebook_path).stem
         self.calls.append((name, log_file, stats))
+        self.log_cell_flags.append(log_cell_on_failure)
         patched = f"test_{Path(notebook_path).name}"
         if name == "missing":
             return None
@@ -365,6 +490,17 @@ def test_main_accepts_python_314_and_rejects_unsupported_version(main_setup):
     with pytest.raises(SystemExit) as exc:
         run_main("--python", "3.15")
     assert exc.value.code == 2
+
+
+def test_main_cell_logging_flag_preserves_results(main_setup):
+    run_main, fake, tmp_path = main_setup
+    plain_exit = run_main(report_dir="plain")
+    assert not any(fake.log_cell_flags)
+    fake.log_cell_flags.clear()
+    logged_exit = run_main("--log_cell_on_failure", report_dir="logged")
+    assert all(fake.log_cell_flags)
+    assert logged_exit == plain_exit
+    assert read_csv(tmp_path / "plain" / "test_report.csv") == read_csv(tmp_path / "logged" / "test_report.csv")
 
 
 def test_main_device_tag(main_setup):

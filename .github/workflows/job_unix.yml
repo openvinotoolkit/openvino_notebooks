@@ -47,6 +47,11 @@ on:
         required: false
         type: boolean
         default: false
+      log_cell_on_failure:
+        description: 'Log bounded patched source of the last-reported notebook cell on failure'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -363,6 +368,7 @@ jobs:
             $IGNORE_ARGS \
             --report_dir test_report/${{ env.TEST_REPORT_DIR }}${{ inputs.batch != '' && '/' || '' }}${{ inputs.batch }} \
             --collect_reports \
+            ${{ inputs.log_cell_on_failure && '--log_cell_on_failure' || '' }} \
             --timeout ${{ inputs.dashboard_data && 3600 || 1200 }} \
             "${DASHBOARD_ARGS[@]}"
       
@@ -393,6 +399,7 @@ jobs:
             ${{ (inputs.test_only_changed || inputs.test_list != '') && '--test_list test_notebooks.txt' || '' }} \
             --report_dir test_report/${{ env.TEST_REPORT_DIR }}${{ inputs.batch != '' && '/' || '' }}${{ inputs.batch }} \
             --collect_reports \
+            ${{ inputs.log_cell_on_failure && '--log_cell_on_failure' || '' }} \
             --timeout ${{ inputs.dashboard_data && 3600 || 1200 }} \
             "${DASHBOARD_ARGS[@]}"
 

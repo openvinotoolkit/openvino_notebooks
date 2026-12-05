@@ -15,6 +15,7 @@ from nightly_report import build_report, github_api
 from nightly_report.report_common import Warnings
 from nightly_report.repository import get_last_modified
 from nightly_report.workflow import job_ignore_lists, os_family, parse_job_name, runner_label_to_os_device, runner_label_text, workflow_job_spec
+from validate_notebooks import NotebookCellDiagnostics
 
 SCHEMA_DIR = Path(build_report.__file__).resolve().parent / "schema"
 
@@ -394,6 +395,22 @@ def load_report(inputs: dict) -> dict:
 
 def by_key(report: dict) -> dict:
     return {(row["config_id"], row["notebook"]): row for row in report["results"]}
+
+
+def test_report_includes_timeout_cell_diagnostic(inputs: dict, tmp_path: Path):
+    notebook = tmp_path / "test_c.ipynb"
+    source = "patched_dataset_loader()"
+    notebook.write_text(json.dumps({"cells": [{}] * 7 + [{"cell_type": "code", "source": source}]}), encoding="utf-8")
+    diagnostics = NotebookCellDiagnostics(notebook)
+    diagnostics.observe("Start executing cell 7")
+    log_path = inputs["fragments"] / "nightly-fragment-cpu-ubuntu-22.04-3.11-batch_1" / "logs" / "c__c.log"
+    log_path.write_text(TIMEOUT_LOG + diagnostics.format(-42, 1200), encoding="utf-8")
+    assert build_report.main(build_args(inputs)) == 0
+    report = load_report(inputs)
+    failure = next(f for f in report["failures"] if f["config_id"] == LINUX and f["notebook"] == "c/c.ipynb")
+    assert failure["category"] == "timeout"
+    assert failure["cell_index"] == 7 and failure["cell_source_excerpt"] == source
+    Draft202012Validator(json.loads((SCHEMA_DIR / "nightly-report.schema.json").read_text(encoding="utf-8"))).validate(report)
 
 
 def test_full_report(inputs: dict, tmp_path: Path):
