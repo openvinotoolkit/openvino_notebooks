@@ -279,6 +279,37 @@
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
   },
+  "269850bc45bc": {
+   "attempts": [
+    {
+     "action": "Filed issue with suspected upstream cause; no notebook change since the notebook installs unpinned git HEAD of optimum-intel and the model was not reproducible here.",
+     "applied_learning": "Checked the exact optimum-intel commit from the package list and compared it with main, following the dependency-chain lesson.",
+     "confidence": "low",
+     "date": "2026-12-06",
+     "dead_ends": "Notebook pipeline.py and helper do not define the VAE; no matching optimum-intel issue found; full export of Flex.2 not feasible in this sandbox.",
+     "lesson": "For attribute errors in optimum-intel OV pipeline parts, diff the package source at the pinned commit against main and capture OV output names before blaming notebook code; applies while optimum-intel is installed from git HEAD.",
+     "next_step": "Maintainer: re-run nightly to check flakiness, log [o.names for o in vae_encoder.model.outputs] after export, and report or fix upstream in optimum-intel OVModelVaeEncoder if names are multiple.",
+     "nightly_run_id": 47587716909,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47587716909",
+     "outcome": "issue",
+     "prior_feedback": "Memory notes on optimum-intel git HEAD breakage (64cb511b0b0f, 422f257a584e) show unpinned HEAD installs cause nightly regressions; PR outcomes unvalidated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47603288056",
+     "root_cause": "OVModelVaeEncoder in optimum-intel c38cbc0 picks output keys via next(iter(key.names)) on a set; if a port has several tensor names the key may not be latent_parameters so latent_dist is missing. Unverified; py3.11 config passed with same notebook.",
+     "self_assessment": "Supported: traceback and source show latent_dist is only set when output is named latent_parameters. Unverified: the actual output names and cause of py3.11 pass vs py3.12/3.13 fail."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "AttributeError",
+   "first_seen": "2026-12-06",
+   "headline": "AttributeError: 'ModelOutput' object has no attribute 'latent_dist'",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-06",
+   "notebooks": [
+    "notebooks/flex.2-image-generation/flex.2-image-generation.ipynb"
+   ]
+  },
   "2caa7c293830": {
    "attempts": [
     {
@@ -694,6 +725,37 @@
     "notebooks/lfm3/lfm3.ipynb"
    ]
   },
+  "64455aa6ca89": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled for transient review; no code change.",
+     "applied_learning": "Applied that lesson: no retry patch proposed on first occurrence.",
+     "confidence": "medium",
+     "date": "2026-12-06",
+     "dead_ends": "Adding retries to the clone_repo helper copy in one notebook would be speculative on a single-night failure.",
+     "lesson": "For a single-config git clone network error with a pass the previous night, file a transient issue and count recurrences per runner type before changing helpers.",
+     "next_step": "Check whether the next nightly repeats; if it does, add retry or a git http.version HTTP/1.1 fallback in the shared cmd_helper.clone_repo.",
+     "nightly_run_id": 47587716909,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47587716909",
+     "outcome": "issue",
+     "prior_feedback": "Memory lesson from sig cf4b8553dbbc: wait for a second night before proposing retry changes for isolated network failures.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47603288056",
+     "root_cause": "git clone of cidautai/DarkIR failed with an HTTP/2 stream closed uncleanly error on the dgpu runner; transient-looking network failure, passed the previous night.",
+     "self_assessment": "Supported by the log showing the HTTP/2 stream error. Unverified: whether other dgpu notebooks cloning from GitHub were affected the same night."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "CalledProcessError",
+   "first_seen": "2026-12-06",
+   "headline": "CalledProcessError: Command '['git', 'clone', 'https://github.com/cidautai/DarkIR.git']' returned non-zero exit status 128.",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-06",
+   "notebooks": [
+    "notebooks/darkir-image-restoration/darkir-image-restoration.ipynb"
+   ]
+  },
   "64cb511b0b0f": {
    "attempts": [
     {
@@ -739,6 +801,37 @@
    "last_seen": "2026-12-04",
    "notebooks": [
     "notebooks/glm4.1-v-thinking/glm4.1-v-thinking.ipynb"
+   ]
+  },
+  "6746fde8fc3d": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled transient; no code change.",
+     "applied_learning": "Separated proxy/network issues from notebook defects using that note.",
+     "confidence": "medium",
+     "date": "2026-12-06",
+     "dead_ends": "Requirements pins in openvino_contrib are fixed by revision and unchanged since the last passing night; editing notebook pins would not help.",
+     "lesson": "A pip hash mismatch with an unknown package on the dgpu runner while CPU configs pass is likely a proxy or cache corruption; check recurrence on dgpu before changing pins.",
+     "next_step": "Check the next nightly; if it repeats on dgpu, add pip retry or --no-cache-dir in pip_helper.pip_install and inspect the dgpu proxy cache.",
+     "nightly_run_id": 47587716909,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47587716909",
+     "outcome": "issue",
+     "prior_feedback": "Memory note for sig 35ea75eb2571 (issue, 2026-12-02) described the same dgpu proxy/partial-download hash mismatch pattern.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47603288056",
+     "root_cause": "pip hash-mismatch on a downloaded package for the hashed requirements of pinned openvino_contrib 962f5e19 on the dgpu runner; the pinned requirements file lists no hashes itself so the mismatch points to a corrupt or proxied download.",
+     "self_assessment": "Supported by the hash error and the previous-night pass. Unverified: which package failed (log says unknown package) and the proxy state."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "dependency",
+   "exception_type": "CalledProcessError",
+   "first_seen": "2026-12-06",
+   "headline": "CalledProcessError: Command '['/__w/openvino_notebooks/openvino_notebooks/notebooks/3D-point-pillars/.venv/bin/python', '-m', 'pip', 'install', '-q', '-r', '/__w/openvino_notebooks/openvino_notebooks/notebooks/3D-point-pillars/openvino_contrib/modules/3d/pointPillars/requirements.txt', '--extra-ind\u2026",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-06",
+   "notebooks": [
+    "notebooks/3D-point-pillars/pointpillars.ipynb"
    ]
   },
   "698affd5ea98": {
@@ -1184,6 +1277,37 @@
     "notebooks/meter-reader/meter-reader.ipynb",
     "notebooks/mineru2.5/mineru2.5.ipynb",
     "notebooks/minicpm-ocr/minicpm-ocr.ipynb"
+   ]
+  },
+  "9a134753f5d5": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled suspected-transient; no code change.",
+     "applied_learning": "Applied it: no patch proposed for a new single-config network timeout.",
+     "confidence": "medium",
+     "date": "2026-12-06",
+     "dead_ends": "Switching the dataset URL or adding retries on one night of failure is speculative and the host is third-party.",
+     "lesson": "For a new single-config timeout against a third-party dataset host, file a transient issue and require recurrence before retry or mirror changes.",
+     "next_step": "If it recurs, add retry with backoff in the dataset download or host a mirror; check other configs of this notebook passed tonight.",
+     "nightly_run_id": 47587716909,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47587716909",
+     "outcome": "issue",
+     "prior_feedback": "Memory lesson from sig cf4b8553dbbc: wait for a second night of the same failure before proposing retry or mirror changes.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47603288056",
+     "root_cause": "Read timeout downloading tiny-imagenet-200.zip from cs231n.stanford.edu on cpu-windows-2022-py3.12 only; passed the three previous nights, so a transient external-host slowdown.",
+     "self_assessment": "Supported by the ReadTimeout traceback and prior passes. Unverified: duration of the host slowness and whether other configs were hit."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "network",
+   "exception_type": "ConnectionError",
+   "first_seen": "2026-12-06",
+   "headline": "ConnectionError: HTTPSConnectionPool(host='cs231n.stanford.edu', port=443): Read timed out.",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-06",
+   "notebooks": [
+    "notebooks/pytorch-post-training-quantization-nncf/pytorch-post-training-quantization-nncf.ipynb"
    ]
   },
   "a055acee5cc0": {
@@ -1713,6 +1837,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 instead of filing a duplicate.",
+     "confidence": "high",
+     "date": "2026-12-06",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook.",
+     "nightly_run_id": 47587716909,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47587716909",
+     "outcome": "none",
+     "prior_feedback": "Memory notes from 2026-11-24 to 2026-12-05 reached the same none outcome; issue 3879 still open, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47603288056",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
+     "self_assessment": "Supported by the 401 GatedRepoError on the same repo across 4 nights; no fix attempted and none appropriate."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
      "confidence": "high",
      "date": "2026-12-05",
@@ -1742,32 +1882,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47264034966",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; only the Request ID changes the signature.",
-     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name.",
-     "confidence": "high",
-     "date": "2026-12-02",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook.",
-     "nightly_run_id": 46779523590,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46779523590",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-01 reached the same none outcome; issue 3879 still open, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/46809453779",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 9 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1362a3-13b00df57edd6c071899aaa4;577368e9-d2a6-41de-9cc3-ebaa3d3a1209) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
-   "investigations": 10,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b14b904-6876a3785efb113136f0f337;38a02bd9-1f11-49e8-ae80-a57149783ab0) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
+   "investigations": 11,
    "kind": "error",
-   "last_seen": "2026-12-05",
+   "last_seen": "2026-12-06",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
