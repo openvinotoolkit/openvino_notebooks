@@ -22,7 +22,7 @@ This notebook demonstrates a model that has not been fully validated with OpenVI
 
 ## Notebook Contents
 
-1. Install the latest stable Gradio, PyTorch, NNCF, and utility packages; Diffusers 0.41; the upstream Optimum Intel `main` branch; and OpenVINO nightly builds
+1. Install the latest stable Gradio, PyTorch, NNCF, and utility packages; Diffusers 0.41; Optimum Intel >= 2.3.0; and OpenVINO >= 2026.5.0 packages
 2. Select export options
 3. Convert the model to OpenVINO IR
 4. Run text-to-image generation
