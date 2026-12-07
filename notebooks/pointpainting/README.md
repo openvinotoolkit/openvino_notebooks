@@ -31,6 +31,8 @@ LiDAR projection and the 3D detector are not part of this notebook.
 - The PointPainting class reassignment follows `Painter.get_score` from the
   [PointPainting repository](https://github.com/Song-Jingyu/PointPainting) (MIT License).
 
+<img src="https://github.com/user-attachments/assets/7110b151-f3f8-4d6e-ae5a-1d75e09b3602" width=800>
+
 ## Installation Instructions
 
 This is a self-contained example that relies solely on its own code.</br>
