@@ -1469,6 +1469,37 @@
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
   },
+  "b5aa63340d76": {
+   "attempts": [
+    {
+     "action": "Filed issue; no code change because the deterministic cause is unproven and the notebook code path is unchanged since the passing nights.",
+     "applied_learning": "Applied lesson that single-config GPU-runner failures with a previous-night pass and no package diff are treated as possibly runner-specific, so no speculative fix was made.",
+     "confidence": "low",
+     "date": "2026-12-07",
+     "dead_ends": "Package differences vs passing CPU run: none, so a pin change is unsupported; log shows no export or download errors in the retained excerpt.",
+     "lesson": "For a TypeError in Qwen2Tokenizer on one config only, first capture the export cell output and the listing of the model directory before changing the notebook; recurrence on a second night would justify a guard that verifies tokenizer files after export.",
+     "next_step": "Inspect the full igpu job log for the optimum-cli export step output and whether the Qwen3-0.6B directory pre-existed on the runner; rerun to check recurrence before changing the notebook.",
+     "nightly_run_id": 47722327890,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47722327890",
+     "outcome": "issue",
+     "prior_feedback": "none available: feedback self_improvement sections were empty; memory lessons on single-config GPU runner failures suggest requiring recurrence.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47744009327",
+     "root_cause": "unknown: Qwen2Tokenizer got vocab_file=None because AutoTokenizer.from_pretrained on the exported local dir Qwen3-0.6B/INT4_compressed_weights found no tokenizer.json and fell back to the slow tokenizer without vocab.json; only igpu-ubuntu-22.04-py3.11 failed, CPU config passed with identical packages and the config passed the previous 3 nights.",
+     "self_assessment": "Supported: traceback origin and absence of package differences. Unverified: why tokenizer files were missing, export output, runner state. CPU success does not prove the iGPU path."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "TypeError",
+   "first_seen": "2026-12-07",
+   "headline": "TypeError: expected str, bytes or os.PathLike object, not NoneType",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-07",
+   "notebooks": [
+    "notebooks/llm-chatbot/llm-chatbot.ipynb"
+   ]
+  },
   "be39ef793842": {
    "attempts": [
     {
@@ -1837,6 +1868,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
+     "confidence": "high",
+     "date": "2026-12-07",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 47722327890,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47722327890",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-06 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47744009327",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only the request ID differs.",
+     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 instead of filing a duplicate.",
      "confidence": "high",
      "date": "2026-12-06",
@@ -1866,32 +1913,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47482466101",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879 (sig 06076a94bfde); only Request ID differs.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 (sig 06076a94bfde) covers the repo-level cause; only the request ID changes the signature.",
-     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
-     "confidence": "high",
-     "date": "2026-12-04",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 47237376562,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47237376562",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-02 reached the same none outcome; issue 3879 is still open, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47264034966",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b14b904-6876a3785efb113136f0f337;38a02bd9-1f11-49e8-ae80-a57149783ab0) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
-   "investigations": 11,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b160b5b-566e28c21c21bc275de7f65e;21ba8eca-b189-4863-92e4-34caeced0625) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
+   "investigations": 12,
    "kind": "error",
-   "last_seen": "2026-12-06",
+   "last_seen": "2026-12-07",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
