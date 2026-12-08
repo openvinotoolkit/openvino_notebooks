@@ -449,6 +449,37 @@
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
   },
+  "4016c5ac1a36": {
+   "attempts": [
+    {
+     "action": "Filed an issue suggesting rerun and, if recurring, NNCF_EXTENSION_LOAD_TIMEOUT; no code change",
+     "applied_learning": "Treated as environment/performance issue rather than notebook defect given previous-night pass",
+     "confidence": "low",
+     "date": "2026-12-08",
+     "dead_ends": "Setting NNCF_EXTENSION_LOAD_TIMEOUT in the notebook: speculative for a new single-config failure, cannot validate without Windows runner",
+     "lesson": "For NNCF ExtensionLoaderTimeoutException new on one Windows config with prior passes, treat as transient and require a second failing night before a code change; applies until it recurs.",
+     "next_step": "Rerun the Windows py3.14 job; if it recurs, check compile log for MSVC/setuptools errors and consider the timeout env var in the CI environment",
+     "nightly_run_id": 47953339280,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47953339280",
+     "outcome": "issue",
+     "prior_feedback": "none available: first investigation; related note 9a134753f5d5 shows network read timeouts on the same Windows config",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47982216768",
+     "root_cause": "NNCF torch C++ extension compile on Windows py3.14 exceeded NNCF 60 s load timeout during nncf.quantize; passed previous 3 nights on same config and on py3.11, so likely slow runner or stale lock; dependency drift (numpy 2.5.5, setuptools 84.2.1, wheel 0.48.0) is a possible but unproven contributor",
+     "self_assessment": "Supported by single-config new failure with nightly pass history. Unverified: whether compile hung or ran slowly; no compiler output in logs."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "ExtensionLoaderTimeoutException",
+   "first_seen": "2026-12-08",
+   "headline": "ExtensionLoaderTimeoutException: The extension load function failed to execute within 60 seconds.",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-08",
+   "notebooks": [
+    "notebooks/pytorch-post-training-quantization-nncf/pytorch-post-training-quantization-nncf.ipynb"
+   ]
+  },
   "4038789163d9": {
    "attempts": [
     {
@@ -1546,6 +1577,38 @@
     "notebooks/yolov26-optimization/yolov26-keypoint-detection.ipynb"
    ]
   },
+  "c06de111ef7d": {
+   "attempts": [
+    {
+     "action": "Filed an issue suggesting transient git/network install failure on GPU runners; no code change",
+     "applied_learning": "Used lesson to check the package list for a missing optimum install first, which showed install failure rather than a cell defect",
+     "confidence": "low",
+     "date": "2026-12-08",
+     "dead_ends": "Editing the notebooks or cmd_helper.py: both passed on the previous 3 nights with identical sources, and CPU configs pass; cannot reproduce without network/GPU runners; GitHub job logs not readable under integrity policy",
+     "lesson": "When optimum-cli is not found, compare optimum/optimum-intel presence in the failing env with a passing config before touching the notebook; if absent and only on proxied GPU runners treat it as an install failure; unverified without install-cell output.",
+     "next_step": "Open the install cell output of jobs 147097155940 and 147097154918 to confirm the pip/git error; if confirmed transient, close; if recurring, make the install cell fail fast",
+     "nightly_run_id": 47953339280,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47953339280",
+     "outcome": "issue",
+     "prior_feedback": "none available: no earlier note for this signature; related note 71fea93268f9 shows proxy 504 failures on the same GPU runners",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47982216768",
+     "root_cause": "optimum-cli missing on dGPU/iGPU jobs: failing env package list has no optimum or optimum-intel, so the quiet %pip install of optimum-intel from git (a fork branch for minicpm-v-4.6) most likely failed silently earlier; cause of that install failure is not visible in the bounded logs",
+     "self_assessment": "Supported: optimum absent from the failing env, intermittent 2/4 nights, only GPU configs. Unverified: actual pip error since the install cell output is not in the digest."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "FileNotFoundError",
+   "first_seen": "2026-12-08",
+   "headline": "FileNotFoundError: [Errno 2] No such file or directory: 'optimum-cli'",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-08",
+   "notebooks": [
+    "notebooks/llm-agent-functioncall/llm-agent-functioncall-qwen.ipynb",
+    "notebooks/minicpm-v-4.6/minicpm-v-4.6.ipynb"
+   ]
+  },
   "c568b13c5b64": {
    "attempts": [
     {
@@ -1867,6 +1930,22 @@
   "f5a035f89961": {
    "attempts": [
     {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name",
+     "confidence": "high",
+     "date": "2026-12-08",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking request IDs in report normalization would stop new signatures",
+     "nightly_run_id": 47953339280,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47953339280",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-07 reached the same none outcome; issue 3879 still open, nothing validated",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47982216768",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs differ",
+     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate"
+    },
+    {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
      "confidence": "high",
@@ -1897,32 +1976,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47603288056",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo across 4 nights; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
-     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
-     "confidence": "high",
-     "date": "2026-12-05",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 47454055956,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47454055956",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-04 reached the same none outcome; issue 3879 still open, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47482466101",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879 (sig 06076a94bfde); only Request ID differs.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b160b5b-566e28c21c21bc275de7f65e;21ba8eca-b189-4863-92e4-34caeced0625) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
-   "investigations": 12,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1759dd-3c3e7781089812d2784660af;aa1bb4b2-da73-43b5-a2e4-b889c59d8891) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt. Access to model fac\u2026",
+   "investigations": 13,
    "kind": "error",
-   "last_seen": "2026-12-07",
+   "last_seen": "2026-12-08",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
