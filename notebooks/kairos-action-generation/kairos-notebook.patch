@@ -1,0 +1,2313 @@
+--- a/benchmarks/common/wam_service/wam_infer_engine.py
++++ b/benchmarks/common/wam_service/wam_infer_engine.py
+@@ -13,11 +13,9 @@
+ if _KAIROS_WAM_ROOT not in sys.path:
+     sys.path.insert(0, _KAIROS_WAM_ROOT)
+ 
+-from kairos.apis.builder import build_model_pipeline
+-from kairos.modules.utils import FLAGS_KAIROS_DEVICE_TYPE
++def _ensure_dist_init() -> None:
++    from kairos.modules.utils import FLAGS_KAIROS_DEVICE_TYPE
+ 
+-
+-def _ensure_dist_init() -> None:
+     dist_keys = ['RANK', 'LOCAL_RANK', 'WORLD_SIZE', 'MASTER_ADDR', 'MASTER_PORT']
+     dist_available = all(key in os.environ for key in dist_keys)
+     if not dist_available:
+@@ -45,10 +43,34 @@
+         self.device = device
+         self._lock = threading.Lock()
+ 
+-        _ensure_dist_init()
+-        cfg = Config.fromfile(self.cfg_path, lazy_import=False)
+-        self.pipeline = build_model_pipeline(cfg.pipeline)
+-        self.pipeline.eval()
++        backend = os.environ.get("WAM_BACKEND", "pytorch")
++        if backend == "openvino":
++            from wam_service.ov_action_pipeline import OVActionPipeline
++
++            self.pipeline = OVActionPipeline(
++                os.environ["WAM_OV_MODEL_DIR"],
++                device=os.environ.get("WAM_OV_DEVICE", "GPU"),
++                qwen_device=os.environ.get("WAM_OV_QWEN_DEVICE", "GPU"),
++                cache_dir=os.environ.get("WAM_OV_CACHE_DIR"),
++                qwen_text_only=os.environ.get("WAM_OV_QWEN_TEXT_ONLY", "0") == "1",
++            )
++        elif backend == "pytorch":
++            _ensure_dist_init()
++            cfg = Config.fromfile(self.cfg_path, lazy_import=False)
++            from kairos.apis.kairos_embodied_api import KairosEmbodiedAPI
++
++            model_config = dict(cfg.pipeline)
++            if model_config.pop("type") != "KairosEmbodiedAPI":
++                raise ValueError("Notebook inference requires KairosEmbodiedAPI")
++            dtype_name = os.environ.get("WAM_NATIVE_DTYPE", "bfloat16")
++            if dtype_name not in ("float16", "bfloat16"):
++                raise ValueError("WAM_NATIVE_DTYPE must be float16 or bfloat16")
++            self.pipeline = KairosEmbodiedAPI(
++                config=model_config, torch_dtype=getattr(torch, dtype_name),
++            )
++            self.pipeline.eval()
++        else:
++            raise ValueError(f"Unknown WAM_BACKEND: {backend}")
+         print(f'[wam_service] pipeline loaded from: {self.cfg_path}')
+ 
+     def infer(
+--- /dev/null
++++ b/benchmarks/common/wam_service/ov_action_pipeline.py
+@@ -0,0 +1,265 @@
++"""Manifest-driven OpenVINO action inference; no native neural-model loading."""
++
++import gc
++import json
++import logging
++import os
++import time
++from contextlib import contextmanager
++from pathlib import Path
++from types import SimpleNamespace
++
++import numpy as np
++import openvino as ov
++import torch
++from PIL import Image
++from transformers import AutoConfig, AutoProcessor
++from transformers.models.qwen2_5_vl.modeling_qwen2_5_vl import Qwen2_5_VLModel
++
++from kairos.modules.schedulers.flow_match import FlowMatchScheduler
++
++LOG = logging.getLogger(__name__)
++
++
++def checked_array(value, shape, name):
++    if isinstance(value, torch.Tensor):
++        value = value.detach().to(device="cpu", dtype=torch.float32).numpy()
++    value = np.asarray(value)
++    if value.shape != tuple(shape) or not np.isfinite(value).all():
++        raise ValueError(f"{name}: expected finite {tuple(shape)}, got {value.shape}")
++    return value
++
++
++def assemble_context(context, token, mask):
++    context = np.asarray(context, dtype=np.float32)
++    if context.ndim != 3 or context.shape[0] != 1 or context.shape[2] != 3584:
++        raise ValueError(f"Invalid Qwen context shape: {context.shape}")
++    checked_array(context, context.shape, "Qwen context")
++    checked_array(token, (1, 1, 3584), "proprio token")
++    checked_array(mask, (1, 1), "proprio mask")
++    return (
++        np.concatenate((context, token), axis=1),
++        np.concatenate((np.ones(context.shape[:2], dtype=bool), mask.astype(bool)), axis=1),
++    )
++
++
++class OVActionPipeline:
++    def __init__(
++        self, model_dir, device="GPU", qwen_device="GPU", cache_dir=None, qwen_text_only=False,
++    ):
++        self.root = Path(model_dir).expanduser().resolve()
++        self.manifest = json.loads((self.root / "io_manifest.json").read_text())
++        m = self.manifest
++        self.qwen = dict(m["qwen"])
++        if qwen_text_only:
++            self.qwen["drop_image"] = True
++        if (m["mode"], m["batch"], m["frames"], m["height"], m["width"], m["action_horizon"]) != (
++            "action", 1, 1, 224, 448, 32,
++        ):
++            raise ValueError("Only batch-one 224x448, 32-action, single-observation exports are supported")
++        self.cache_names = [
++            entry[kind] for entry in m["cache_order"] for kind in ("key", "value")
++        ]
++        if len(self.cache_names) != 48 or len(set(self.cache_names)) != 48:
++            raise ValueError("Expected 24 unique ordered visual K/V cache pairs")
++        self.core = ov.Core()
++        self.device = device
++        self.qwen_device = qwen_device
++        self.cache_dir = Path(cache_dir).expanduser().resolve() if cache_dir else None
++        if self.cache_dir:
++            self.cache_dir.mkdir(parents=True, exist_ok=True)
++        self._validate_exports()
++        self.processor = AutoProcessor.from_pretrained(
++            self.root / "processor", local_files_only=True, max_pixels=448 * 448,
++        )
++        self.qwen_config = AutoConfig.from_pretrained(self.root / "processor", local_files_only=True)
++        if self.qwen_config.model_type != "qwen2_5_vl":
++            raise ValueError("Expected Qwen2.5-VL processor configuration")
++        self.scheduler = FlowMatchScheduler(shift=5, sigma_min=0, extra_one_step=True)
++        LOG.warning(
++            "OV action backend: models=%s device=%s Qwen=%s image_in_Qwen=%s; "
++            "staged graph lifetime, FP32 host scheduler, no native neural fallback",
++            self.root, device, qwen_device, not self.qwen["drop_image"],
++        )
++
++    def _validate_exports(self):
++        required = {
++            "qwen_embedding", "qwen_language", "vae_encoder",
++            "proprio_encoder", "video_prefill", "action_step",
++        }
++        if not self.qwen["drop_image"]:
++            required.add("qwen_vision")
++        if not required.issubset(self.manifest["components"]):
++            raise ValueError(f"Missing component records: {required - self.manifest['components'].keys()}")
++        for name in sorted(required):
++            path = self.root / f"{name}.xml"
++            if not path.is_file() or not path.with_suffix(".bin").is_file():
++                raise FileNotFoundError(f"Missing XML/BIN pair: {path}")
++            model = self.core.read_model(path)
++            entry = self.manifest["components"][name]
++            for kind, ports in (("inputs", model.inputs), ("outputs", model.outputs)):
++                expected = entry[kind]
++                actual = [
++                    {"name": p.get_any_name(), "shape": str(p.partial_shape), "dtype": str(p.element_type)}
++                    for p in ports
++                ]
++                if actual != expected:
++                    raise ValueError(f"{name} {kind} do not match io_manifest.json: {actual}")
++            if name == "video_prefill" and [p.get_any_name() for p in model.outputs] != self.cache_names:
++                raise ValueError("Video output ordering disagrees with cache_order")
++            if name == "action_step" and [p.get_any_name() for p in model.inputs][4:] != self.cache_names:
++                raise ValueError("Action cache input ordering disagrees with cache_order")
++            del model
++        gc.collect()
++
++    @contextmanager
++    def component(self, name):
++        device = self.qwen_device if name.startswith("qwen_") else self.device
++        config = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1",
++                  "INFERENCE_PRECISION_HINT": "f16"}
++        if device.startswith("CPU"):
++            config["INFERENCE_NUM_THREADS"] = int(os.environ.get("OMP_NUM_THREADS", "4"))
++            config["INFERENCE_PRECISION_HINT"] = "f32"
++        if self.cache_dir:
++            config["CACHE_DIR"] = str(self.cache_dir)
++        started = time.monotonic()
++        LOG.warning("OV compiling %s on %s", name, device)
++        compiled = self.core.compile_model(self.root / f"{name}.xml", device, config)
++        request = compiled.create_infer_request()
++        entry = self.manifest["components"][name]
++        if len(compiled.inputs) != len(entry["inputs"]) or len(compiled.outputs) != len(entry["outputs"]):
++            raise ValueError(f"{name}: compilation changed the number of I/O ports")
++        LOG.warning("OV compiled %s in %.2fs; execution=%s", name, time.monotonic() - started,
++                    compiled.get_property("EXECUTION_DEVICES"))
++
++        def infer(inputs):
++            expected_names = {p["name"] for p in self.manifest["components"][name]["inputs"]}
++            if set(inputs) != expected_names:
++                raise ValueError(
++                    f"{name}: missing inputs {expected_names - inputs.keys()}, "
++                    f"unexpected inputs {inputs.keys() - expected_names}"
++                )
++            arrays = {}
++            for entry, port in zip(self.manifest["components"][name]["inputs"], compiled.inputs):
++                key = entry["name"]
++                value = np.asarray(inputs[key], dtype=port.element_type.to_dtype())
++                if not port.partial_shape.compatible(ov.PartialShape(value.shape)):
++                    raise ValueError(f"{name}.{key}: incompatible shape {value.shape}")
++                if not np.isfinite(value).all():
++                    raise ValueError(f"{name}.{key}: nonfinite input")
++                arrays[port] = np.ascontiguousarray(value)
++            outputs = request.infer(arrays, share_inputs=True, share_outputs=False)
++            result = {
++                entry["name"]: np.array(outputs[port], copy=True)
++                for entry, port in zip(self.manifest["components"][name]["outputs"], compiled.outputs)
++            }
++            for key, value in result.items():
++                if not np.isfinite(value).all():
++                    raise FloatingPointError(f"{name}.{key}: nonfinite output")
++            return result
++
++        try:
++            yield infer
++        finally:
++            del infer, request, compiled
++            gc.collect()
++
++    def encode_prompt(self, prompt, image):
++        qwen = self.qwen
++        content = [{"type": "text", "text": prompt}]
++        images = None
++        if not qwen["drop_image"]:
++            content.insert(0, {"type": "image"})
++            images = [image]
++        messages = [{"role": "user", "content": content}]
++        if not qwen["remove_system_prompt"]:
++            messages.insert(0, {"role": "system", "content": qwen["system_prompt"]})
++        text = self.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
++        data = self.processor(
++            text=[text], images=images, padding=True, truncation=True, max_length=1024,
++            return_tensors="pt", images_kwargs={"max_pixels": 448 * 448, "do_resize": True},
++        )
++        ids = data["input_ids"].numpy()
++        grid = data.get("image_grid_thw")
++        if images is not None and (grid is None or grid.tolist() != qwen["image_grid_thw"]):
++            raise ValueError(f"Image grid does not match fixed Qwen vision export: {grid}")
++        # Reuse Transformers' native RoPE indexing without constructing/loading Qwen weights.
++        positions, _ = Qwen2_5_VLModel.get_rope_index(
++            SimpleNamespace(config=self.qwen_config),
++            data["input_ids"], image_grid_thw=grid, attention_mask=data["attention_mask"],
++        )
++        with self.component("qwen_embedding") as infer:
++            embeddings = infer({"input_ids": ids})["inputs_embeds"]
++        if images is not None:
++            with self.component("qwen_vision") as infer:
++                vision = infer({"pixel_values": data["pixel_values"].numpy()})["image_embeds"]
++            selected = ids == qwen["image_token_id"]
++            if int(selected.sum()) != vision.shape[0]:
++                raise ValueError("Qwen image-token count differs from vision embedding count")
++            embeddings[selected] = vision
++        length = ids.shape[1]
++        causal = np.zeros((1, 1, length, length), dtype=np.float32)
++        causal[0, 0][np.triu_indices(length, 1)] = np.finfo(np.float32).min
++        with self.component("qwen_language") as infer:
++            hidden = infer({
++                "inputs_embeds": embeddings, "causal_mask": causal, "position_ids": positions.numpy(),
++            })["hidden_states"]
++        context = hidden[:, qwen["prompt_start_index"]:, :]
++        if context.shape[1] == 0:
++            raise ValueError("Qwen prompt has no retained context after index slicing")
++        return context
++
++    def __call__(
++        self, *, robot_state, robot_state_mask, robot_action_horizon, input_image,
++        prompt, negative_prompt="", wam_infer_mode="action", seed=0, tiled=True,
++        height=224, width=448, num_frames=1, num_inference_steps=10, cfg_scale=1,
++    ):
++        if wam_infer_mode != "action" or num_frames != 1:
++            raise ValueError("OV backend supports single-observation action inference only")
++        if (height, width, robot_action_horizon) != (224, 448, 32):
++            raise ValueError("Request geometry/horizon does not match this export (224,448,32)")
++        if not isinstance(input_image, Image.Image) or input_image.size != (width, height):
++            raise ValueError("Expected a preprocessed 448x224 PIL observation")
++        if not isinstance(prompt, str) or not prompt.strip():
++            raise ValueError("Expected one nonempty instruction prompt")
++        if not tiled:
++            raise ValueError("This VAE export requires tiled image encoding")
++        steps = os.environ.get("QW_NUM_INFERENCE_STEPS", "").strip()
++        if steps:
++            num_inference_steps = int(steps)
++        if num_inference_steps <= 0:
++            raise ValueError("num_inference_steps must be positive")
++        state = checked_array(robot_state, (1, 8), "normalized robot state").astype(np.float32)
++        mask = np.ones((1, 8), dtype=bool) if robot_state_mask is None else checked_array(
++            robot_state_mask, (1, 8), "robot state mask",
++        ).astype(bool)
++        started = time.monotonic()
++        context = self.encode_prompt(prompt, input_image)
++        with self.component("proprio_encoder") as infer:
++            proprio = infer({"state": state, "state_mask": mask})
++        context, context_mask = assemble_context(
++            context, proprio["proprio_token"], proprio["proprio_mask"],
++        )
++        rgb = np.asarray(input_image.convert("RGB"), dtype=np.float32)
++        image = (rgb.transpose(2, 0, 1)[None, :, None] * (2 / 255) - 1).astype(np.float32)
++        with self.component("vae_encoder") as infer:
++            latents = infer({"image": image})["latents"]
++        with self.component("video_prefill") as infer:
++            cache = infer({"latents": latents, "context": context, "context_mask": context_mask})
++        for name in self.cache_names:
++            checked_array(cache[name], (1, 392, 2560), name)
++        self.scheduler.set_timesteps(num_inference_steps, training=False, shift=5)
++        generator = torch.Generator("cpu").manual_seed(seed)
++        actions = torch.randn((1, 32, 7), generator=generator, dtype=torch.float32)
++        with self.component("action_step") as infer:
++            for timestep in self.scheduler.timesteps:
++                prediction = infer({
++                    "noisy_actions": actions.numpy(), "timestep": timestep.reshape(1).numpy(),
++                    "context": context, "context_mask": context_mask, **cache,
++                })["prediction"]
++                checked_array(prediction, (1, 32, 7), "action prediction")
++                actions = self.scheduler.step(torch.from_numpy(prediction), timestep, actions)
++        checked_array(actions, (1, 32, 7), "normalized actions")
++        LOG.warning("OV action inference complete: shape=%s steps=%s seconds=%.2f",
++                    tuple(actions.shape), num_inference_steps, time.monotonic() - started)
++        return {"action": actions}
+--- a/benchmarks/libero_plus/run.sh
++++ b/benchmarks/libero_plus/run.sh
+@@ -8,14 +8,19 @@
+ export KAIROS_WAM_ROOT="$(cd "${PROJECT_ROOT}/../.." && pwd)"
+ export KAIROS_WAM_BENCH_ROOT="${PROJECT_ROOT}/kairos_wam"
+ 
++if [[ -f "${PROJECT_ROOT}/.env" ]]; then
++  set -a
++  source "${PROJECT_ROOT}/.env"
++  set +a
++fi
++
+ # Shared paths and interpreters.
+-export KAIROS_MODEL_DIR="${KAIROS_MODEL_DIR:-/path/to/kairos_model}"
++export KAIROS_MODEL_DIR="${KAIROS_MODEL_DIR:-${KAIROS_WAM_ROOT}/models}"
+ export LIBERO_PKG_ROOT="${LIBERO_PKG_ROOT:-${PROJECT_ROOT}/third_party/LIBERO-plus}"
+ export SERVER_PYTHON="${SERVER_PYTHON:-/path/to/kairos-wam/bin/python}"
+ export KAIROS_WAM_PYTHON="${KAIROS_WAM_PYTHON:-${SERVER_PYTHON}}"
+ export EVAL_PYTHON="${EVAL_PYTHON:-/path/to/libero-plus-eval/bin/python}"
+ export PYTHONPATH="${KAIROS_WAM_ROOT}:${KAIROS_WAM_BENCH_ROOT}:${KAIROS_WAM_BENCH_ROOT}/src:${LIBERO_PKG_ROOT}:${PYTHONPATH:-}"
+-export DIFFSYNTH_MODEL_BASE_PATH="${DIFFSYNTH_MODEL_BASE_PATH:-${KAIROS_WAM_BENCH_ROOT}/checkpoints}"
+ ORIGINAL_CUDA_VISIBLE_DEVICES="${CUDA_VISIBLE_DEVICES:-}"
+ ORIGINAL_NVIDIA_VISIBLE_DEVICES="${NVIDIA_VISIBLE_DEVICES:-}"
+ 
+@@ -37,59 +42,37 @@
+ EOF
+ fi
+ 
+-# MuJoCo / EGL is fragile when multiple LIBERO workers initialize rendering at
+-# the same time. Keep a shared lock and retry policy available to all eval
+-# workers; libero_utils.py uses these values around OffScreenRenderEnv creation.
+-export LIBERO_EGL_INIT_LOCK="${LIBERO_EGL_INIT_LOCK:-1}"
++# Shared lock serializes MuJoCo EGL init across eval workers (see libero_utils.py).
+ export LIBERO_EGL_INIT_LOCK_FILE="${LIBERO_EGL_INIT_LOCK_FILE:-${OUTPUT_ROOT}/mujoco_egl_init.lock}"
+-export LIBERO_EGL_INIT_RETRIES="${LIBERO_EGL_INIT_RETRIES:-5}"
+-export LIBERO_EGL_INIT_RETRY_SLEEP_SEC="${LIBERO_EGL_INIT_RETRY_SLEEP_SEC:-5}"
+ export MUJOCO_GL="${MUJOCO_GL:-egl}"
+ export PYOPENGL_PLATFORM="${PYOPENGL_PLATFORM:-egl}"
+ 
+-# Category selection. CLI category/run-id arguments override this list:
+-#   bash run.sh "Background Textures" "Sensor Noise"
+-#   bash run.sh run1 run7
+-# Leave empty to run every configured category in run1..run7 order.
+-CATEGORIES=(
+-  "Background Textures"
+-  "Camera Viewpoints"
+-  "Objects Layout"
+-  "Robot Initial States"
+-  "Language Instructions"
+-  "Light Conditions"
+-  "Sensor Noise"
++# Fields: run_job|category|WAM_GPU_IDS|EVAL_GPU_IDS
++# Each WAM_GPU_IDS entry starts one worker; NUM_GPUS is the EVAL_GPU_IDS count.
++CATEGORY_SPECS=(
++  "run1|Background Textures|0,0,1,1|5,6"
++  "run2|Camera Viewpoints|0,0,1,1|0,1"
++  "run3|Objects Layout|0,0,1,1|0,1"
++  "run4|Robot Initial States|0,0,1,1,2,2,3,3|0,1,2,3"
++  "run5|Language Instructions|0,0,1,1|0,1"
++  "run6|Light Conditions|0,0,1,1|0,1"
++  "run7|Sensor Noise|0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7|0,1,2,3,4,5,6,7"
+ )
+ 
+-# Per-category defaults copied from run1.sh..run7.sh.
+-# Fields:
+-#   run_job|category|WAM_GPU_IDS|EVAL_GPU_IDS|MULTIRUN_NUM_GPUS|MAX_TASKS_PER_GPU|WAM_PRETRAINED_DIT
+-DEFAULT_DIT="/path/to/step-XXXXX-ema.safetensors"
+-CATEGORY_SPECS=(
+-  "run1|Background Textures|0,0,1,1|5,6|2|1|${DEFAULT_DIT}"
+-  "run2|Camera Viewpoints|0,0,1,1|0,1|2|1|${DEFAULT_DIT}"
+-  "run3|Objects Layout|0,0,1,1|0,1|2|1|${DEFAULT_DIT}"
+-  "run4|Robot Initial States|0,0,1,1,2,2,3,3|0,1,2,3|4|1|${DEFAULT_DIT}"
+-  "run5|Language Instructions|0,0,1,1|0,1|2|1|${DEFAULT_DIT}"
+-  "run6|Light Conditions|0,0,1,1|0,1|2|1|${DEFAULT_DIT}"
+-  "run7|Sensor Noise|0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7|0,1,2,3,4,5,6,7|8|1|${DEFAULT_DIT}"
+-)
+-
+-# WAM server options. Per-category WAM_GPU_IDS and WAM_PRETRAINED_DIT are filled
+-# from CATEGORY_SPECS inside run_category().
++# WAM server options. WAM_GPU_IDS comes from CATEGORY_SPECS unless WAM_GPU_IDS_OVERRIDE is set.
++export WAM_PRETRAINED_DIT="${WAM_PRETRAINED_DIT:-${KAIROS_MODEL_DIR}/Kairos-model/kairos-agi/kairos-4B-robot-LIBERO-plus/kairos-4B-robot-LIBERO-plus.safetensors}"
+ export WAM_HOST="${WAM_HOST:-0.0.0.0}"
+ export WAM_PORT="${WAM_PORT:-8005}"
+-export WAM_CFG_PATH="${WAM_CFG_PATH:-${PROJECT_ROOT}/configs/libero_wam_infer_config.py}"
+-export WAM_EAGER_LOAD_ON_STARTUP="${WAM_EAGER_LOAD_ON_STARTUP:-1}"
+-export WAM_SKIP_LOAD_ENGINE="${WAM_SKIP_LOAD_ENGINE:-1}"
+-export WAM_WORKER_STARTUP_TIMEOUT_SEC="${WAM_WORKER_STARTUP_TIMEOUT_SEC:-600}"
+-export WAM_READY_TIMEOUT_SEC="${WAM_READY_TIMEOUT_SEC:-1200}"
+-export WAM_READY_POLL_SEC="${WAM_READY_POLL_SEC:-5}"
++if [[ -n "${WAM_XPU_IDS_OVERRIDE:-}" ]]; then
++  export WAM_CFG_PATH="${WAM_CFG_PATH:-${PROJECT_ROOT}/configs/libero_wam_infer_config_xpu.py}"
++else
++  export WAM_CFG_PATH="${WAM_CFG_PATH:-${PROJECT_ROOT}/configs/libero_wam_infer_config.py}"
++fi
+ export QW_DROP_IMG_IN_VLM="${QW_DROP_IMG_IN_VLM:-1}"
+ export TORCHINDUCTOR_MAX_AUTOTUNE_GEMM_BACKENDS="${TORCHINDUCTOR_MAX_AUTOTUNE_GEMM_BACKENDS:-ATEN,TRITON,CPP}"
+ 
+-# Evaluation/client options. Per-category EVAL_GPU_IDS, MULTIRUN_NUM_GPUS, and
+-# MAX_TASKS_PER_GPU are filled from CATEGORY_SPECS inside run_category().
++# Evaluation/client options. EVAL_GPU_IDS comes from CATEGORY_SPECS unless EVAL_GPU_IDS_OVERRIDE is set.
++export MAX_TASKS_PER_GPU="${MAX_TASKS_PER_GPU:-1}"
+ export TASK_CONFIG="${TASK_CONFIG:-libero_uncond_2cam224_1e-4}"
+ export MODEL_CONFIG="${MODEL_CONFIG:-external_model_adapter}"
+ export CKPT="${CKPT:-/nothing/to/load}"
+@@ -99,10 +82,6 @@
+ export START_FROM="${START_FROM:-}"
+ export CREATE_LISTS_ONLY="${CREATE_LISTS_ONLY:-0}"
+ export SKIP_SUMMARIZE="${SKIP_SUMMARIZE:-0}"
+-export STRICT_SEQUENTIAL="${STRICT_SEQUENTIAL:-0}"
+-export LAUNCH_STALE_SEC="${LAUNCH_STALE_SEC:-180}"
+-export LAUNCH_VIA_TMUX="${LAUNCH_VIA_TMUX:-0}"
+-export GHOST_RECLAIM_SEC="${GHOST_RECLAIM_SEC:-0}"
+ export MONITORING_INTERVAL="${MONITORING_INTERVAL:-1}"
+ export STATUS_INTERVAL="${STATUS_INTERVAL:-10}"
+ 
+@@ -113,190 +92,77 @@
+ 
+ Options:
+   --list                    Print category/GPU defaults and exit.
++  --max-tasks N              Keep the first N tasks per category (positive integer).
++  --suite NAME               Override EVAL_SUITE from .env for this run.
++  --num-trials N             Override NUM_TRIALS from .env (positive integer).
++  --distinct-base-tasks      One variant per base task (Background Textures only).
++  --backend NAME            pytorch (default) or openvino; saved PyTorch config is unchanged.
++  --qwen-image              Include current camera image in native Qwen for OV comparison.
++  --qwen-text-only          Omit image tokens in Qwen on either backend; keep visual cache.
+   -h, --help                Show this help.
+ 
+ Examples:
+   bash run.sh
+   bash run.sh "Background Textures" "Sensor Noise"
+   bash run.sh run1 run7
++  bash run.sh --max-tasks 5 run1 run7
++  WAM_GPU_IDS_OVERRIDE=2,3 EVAL_GPU_IDS_OVERRIDE=2,3 bash run.sh run2
++  WAM_XPU_IDS_OVERRIDE=0,1 EVAL_XPU_IDS_OVERRIDE=2,3 bash run.sh run2
++
++GPU selection (physical CUDA IDs, not indices within CUDA_VISIBLE_DEVICES):
++  WAM_GPU_IDS_OVERRIDE       Override WAM workers for every selected category.
++                            Repeated IDs launch multiple workers on that GPU.
++  EVAL_GPU_IDS_OVERRIDE      Override evaluation GPUs for every selected category.
++                            The number of IDs sets the parallel eval GPU count.
++  EVAL_GPU_ID_MODE=as_is     Skip the CUDA visibility check on evaluation GPUs.
++  MAX_TASKS_PER_GPU          Concurrent eval workers per GPU (default: 1).
++  CUDA_VISIBLE_DEVICES alone does not override the per-category GPU settings.
++
++XPU selection:
++  WAM_XPU_IDS_OVERRIDE       Level Zero IDs for WAM workers (repeated IDs allowed).
++                            Defaults WAM_CFG_PATH to the XPU inference config.
++  EVAL_XPU_IDS_OVERRIDE      Global EGL device IDs for Intel evaluation rendering,
++                            not Level Zero IDs; EGL ordering may differ.
++                            Skips the CUDA check; defaults to system EGL and
++                            physical EGL device ID mode. Eval tensors use CPU
++                            when CUDA is unavailable.
++  XPU overrides take precedence over GPU overrides for the same role,
++  including GPU defaults loaded from .env.
++  Explicit WAM_CFG_PATH and LIBERO_EGL_* settings are preserved.
+ EOF
+ }
+ 
++print_spec() {
++  local run_job category wam_gpu_ids eval_gpu_ids
++  IFS='|' read -r run_job category wam_gpu_ids eval_gpu_ids <<<"$1"
++  printf '%-5s | %-22s | WAM_GPU_IDS=%-35s | EVAL_GPU_IDS=%s\n' \
++    "${run_job}" "${category}" "${wam_gpu_ids}" "${eval_gpu_ids}"
++}
++
+ list_categories() {
+-  local spec run_job category wam_gpu_ids eval_gpus num_gpus max_tasks_per_gpu dit
++  local spec
+   for spec in "${CATEGORY_SPECS[@]}"; do
+-    IFS='|' read -r run_job category wam_gpu_ids eval_gpus num_gpus max_tasks_per_gpu dit <<<"${spec}"
+-    printf '%-5s | %-22s | WAM_GPU_IDS=%-35s | EVAL_GPU_IDS=%-17s | NUM_GPUS=%s | MAX_TASKS_PER_GPU=%s\n' \
+-      "${run_job}" "${category}" "${wam_gpu_ids}" "${eval_gpus}" "${num_gpus}" "${max_tasks_per_gpu}"
++    print_spec "${spec}"
+   done
+ }
+ 
+-detect_visible_gpu_count() {
+-  local count
+-
+-  if [[ -n "${EVAL_VISIBLE_GPU_COUNT_OVERRIDE:-}" ]]; then
+-    printf '%s\n' "${EVAL_VISIBLE_GPU_COUNT_OVERRIDE}"
+-    return 0
+-  fi
+-
+-  count="$(cuda_device_count_current)"
+-  if [[ "${count}" =~ ^[0-9]+$ ]] && [[ "${count}" -gt 0 ]]; then
+-    printf '%s\n' "${count}"
+-    return 0
+-  fi
+-
+-  if [[ -n "${CUDA_VISIBLE_DEVICES:-}" ]]; then
+-    count="$(count_gpu_id_entries "${CUDA_VISIBLE_DEVICES}")"
+-    if [[ "${count}" =~ ^[0-9]+$ ]] && [[ "${count}" -gt 0 ]]; then
+-      printf '%s\n' "${count}"
+-      return 0
+-    fi
+-  fi
+-
+-  if command -v nvidia-smi >/dev/null 2>&1; then
+-    count="$(nvidia-smi -L 2>/dev/null | wc -l | tr -d ' ')"
+-    if [[ "${count}" =~ ^[0-9]+$ ]] && [[ "${count}" -gt 0 ]]; then
+-      printf '%s\n' "${count}"
+-      return 0
+-    fi
+-  fi
+-
+-  printf '0\n'
+-}
+-
+-cuda_device_count_current() {
+-  local count
+-  count="$("${EVAL_PYTHON}" - <<'PY' 2>/dev/null || true
+-import torch
+-print(torch.cuda.device_count())
+-PY
+-)"
+-  count="$(echo "${count}" | tail -n 1 | tr -d '[:space:]')"
+-  if [[ "${count}" =~ ^[0-9]+$ ]]; then
+-    printf '%s\n' "${count}"
+-  else
+-    printf '0\n'
+-  fi
+-}
+-
+-cuda_device_count_for_gpu_ids() {
+-  local gpu_ids="$1"
+-  local count
+-  count="$(CUDA_VISIBLE_DEVICES="${gpu_ids}" "${EVAL_PYTHON}" - <<'PY' 2>/dev/null || true
+-import torch
+-print(torch.cuda.device_count())
+-PY
+-)"
+-  count="$(echo "${count}" | tail -n 1 | tr -d '[:space:]')"
+-  if [[ "${count}" =~ ^[0-9]+$ ]]; then
+-    printf '%s\n' "${count}"
+-  else
+-    printf '0\n'
+-  fi
+-}
+-
+-count_gpu_id_entries() {
+-  local gpu_ids="$1"
+-  local count=0
+-  local gpu
+-
+-  IFS=',' read -r -a _gpu_id_parts <<<"${gpu_ids}"
+-  for gpu in "${_gpu_id_parts[@]}"; do
+-    gpu="${gpu//[[:space:]]/}"
+-    if [[ -n "${gpu}" && "${gpu}" != "-1" && "${gpu}" != "NoDevFiles" && "${gpu}" != "none" ]]; then
+-      count=$((count + 1))
+-    fi
+-  done
+-  printf '%s\n' "${count}"
+-}
+-
+-gpu_ids_valid_for_visible_count() {
+-  local gpu_ids="$1"
+-  local visible_count="$2"
+-  local gpu
+-
+-  if [[ ! "${visible_count}" =~ ^[0-9]+$ ]] || [[ "${visible_count}" -le 0 ]]; then
+-    return 1
+-  fi
+-
+-  IFS=',' read -r -a _gpu_id_parts <<<"${gpu_ids}"
+-  for gpu in "${_gpu_id_parts[@]}"; do
+-    gpu="${gpu//[[:space:]]/}"
+-    if [[ -z "${gpu}" ]]; then
+-      return 1
+-    fi
+-    # UUID / MIG identifiers cannot be range-checked here; let CUDA handle them.
+-    if [[ ! "${gpu}" =~ ^[0-9]+$ ]]; then
+-      return 0
+-    fi
+-    if [[ "${gpu}" -ge "${visible_count}" ]]; then
+-      return 1
+-    fi
+-  done
+-  return 0
+-}
+-
+-logical_gpu_ids() {
+-  local count="$1"
+-  seq 0 "$((count - 1))" | paste -sd, -
+-}
+-
+-resolve_eval_gpu_ids() {
+-  local requested="$1"
+-  local num_gpus="$2"
+-  local visible_count
+-  local requested_count
+-
+-  if [[ -n "${EVAL_GPU_IDS_OVERRIDE:-}" ]]; then
+-    requested="${EVAL_GPU_IDS_OVERRIDE}"
+-  fi
+-  if [[ "${EVAL_GPU_ID_MODE:-auto}" == "as_is" ]]; then
+-    printf '%s\n' "${requested}"
+-    return 0
+-  fi
+-
+-  requested_count="$(cuda_device_count_for_gpu_ids "${requested}")"
+-  if [[ "${requested_count}" =~ ^[0-9]+$ ]] && [[ "${requested_count}" -ge "${num_gpus}" ]]; then
+-    printf '%s\n' "${requested}"
+-    return 0
+-  fi
+-
+-  visible_count="$(detect_visible_gpu_count)"
+-  if [[ ! "${visible_count}" =~ ^[0-9]+$ ]]; then
+-    echo "[gpu] ERROR: invalid visible GPU count detected: ${visible_count}" >&2
++check_eval_gpus() {
++  local ids="$1" need="$2" have
++  [[ "${EVAL_GPU_ID_MODE:-auto}" == "as_is" ]] && return 0
++  have="$(CUDA_VISIBLE_DEVICES="${ids}" "${EVAL_PYTHON}" -c 'import torch; print(torch.cuda.device_count())' 2>/dev/null | tail -n 1)" || have=0
++  if [[ ! "${have}" =~ ^[0-9]+$ ]] || (( have < need )); then
++    echo "[gpu] ERROR: EVAL_GPU_IDS=${ids} exposes ${have}/${need} CUDA device(s)." >&2
++    echo "[gpu] Set EVAL_GPU_IDS_OVERRIDE=..., or EVAL_GPU_ID_MODE=as_is if this detection is wrong." >&2
+     exit 2
+   fi
+-
+-  if [[ "${visible_count}" -ge "${num_gpus}" ]]; then
+-    local remapped
+-    local remapped_count
+-    remapped="$(logical_gpu_ids "${num_gpus}")"
+-    remapped_count="$(cuda_device_count_for_gpu_ids "${remapped}")"
+-    if [[ ! "${remapped_count}" =~ ^[0-9]+$ ]] || [[ "${remapped_count}" -lt "${num_gpus}" ]]; then
+-      echo "[gpu] ERROR: remapped EVAL_GPU_IDS=${remapped} exposes only ${remapped_count}/${num_gpus} CUDA device(s)" >&2
+-      exit 2
+-    fi
+-    echo "[gpu] requested EVAL_GPU_IDS=${requested} exposes ${requested_count}/${num_gpus} CUDA device(s); current container exposes ${visible_count}. Remap eval GPUs to ${remapped}" >&2
+-    printf '%s\n' "${remapped}"
+-    return 0
+-  fi
+-
+-  if gpu_ids_valid_for_visible_count "${requested}" "${visible_count}"; then
+-    printf '%s\n' "${requested}"
+-    return 0
+-  fi
+-
+-  echo "[gpu] ERROR: requested EVAL_GPU_IDS=${requested} exposes ${requested_count}/${num_gpus} CUDA device(s), and current container exposes only ${visible_count}" >&2
+-  echo "[gpu] Set EVAL_GPU_IDS_OVERRIDE=... or EVAL_GPU_ID_MODE=as_is if this detection is wrong." >&2
+-  exit 2
+ }
+ 
+ find_category_spec() {
+   local wanted="$1"
+-  local spec run_job category wam_gpu_ids eval_gpus num_gpus max_tasks_per_gpu dit
++  local spec run_job category rest
+ 
+   for spec in "${CATEGORY_SPECS[@]}"; do
+-    IFS='|' read -r run_job category wam_gpu_ids eval_gpus num_gpus max_tasks_per_gpu dit <<<"${spec}"
++    IFS='|' read -r run_job category rest <<<"${spec}"
+     if [[ "${wanted}" == "${category}" || "${wanted}" == "${run_job}" || "${wanted}" == "${run_job#run}" ]]; then
+       printf '%s\n' "${spec}"
+       return 0
+@@ -304,13 +170,6 @@
+   done
+ 
+   return 1
+-}
+-
+-append_all_specs() {
+-  local spec
+-  for spec in "${CATEGORY_SPECS[@]}"; do
+-    SELECTED_SPECS+=("${spec}")
+-  done
+ }
+ 
+ validate_checkpoint() {
+@@ -335,114 +194,172 @@
+ 
+ source "${COMMON_ROOT}/scripts/egl_preflight.sh"
+ 
+-CLI_CATEGORIES=()
+-LIST_ONLY=0
++SELECTED_SPECS=()
++MAX_TASKS_PER_CATEGORY=""
++DISTINCT_BASE_TASKS=0
++export WAM_BACKEND="${WAM_BACKEND:-pytorch}"
+ 
+ while [[ $# -gt 0 ]]; do
+   case "$1" in
+-    -h|--help)
+-      usage
+-      exit 0
+-      ;;
+-    --list)
+-      LIST_ONLY=1
++    -h|--help) usage; exit 0 ;;
++    --list) list_categories; exit 0 ;;
++    --max-tasks)
++      if [[ ! "${2:-}" =~ ^[1-9][0-9]*$ ]]; then
++        echo "ERROR: --max-tasks requires a positive integer" >&2
++        exit 2
++      fi
++      MAX_TASKS_PER_CATEGORY="$2"
+       shift
+       ;;
+-    --)
+-      shift
+-      while [[ $# -gt 0 ]]; do
+-        CLI_CATEGORIES+=("$1")
+-        shift
+-      done
++    --backend)
++      case "${2:-}" in
++        pytorch|openvino) export WAM_BACKEND="$2"; shift ;;
++        *) echo "ERROR: --backend must be pytorch or openvino" >&2; exit 2 ;;
++      esac
+       ;;
+-    *)
+-      CLI_CATEGORIES+=("$1")
++    --suite)
++      case "${2:-}" in
++        libero_spatial|libero_object|libero_goal|libero_10|libero_mix)
++          export EVAL_SUITE="$2"; shift ;;
++        *) echo "ERROR: --suite must be libero_spatial, libero_object, libero_goal, libero_10, or libero_mix" >&2; exit 2 ;;
++      esac
++      ;;
++    --num-trials)
++      if [[ ! "${2:-}" =~ ^[1-9][0-9]*$ ]]; then
++        echo "ERROR: --num-trials requires a positive integer" >&2
++        exit 2
++      fi
++      export NUM_TRIALS="$2"
+       shift
+       ;;
++    --qwen-image) export QW_DROP_IMG_IN_VLM=0 WAM_OV_QWEN_TEXT_ONLY=0 ;;
++    --qwen-text-only) export QW_DROP_IMG_IN_VLM=1 WAM_OV_QWEN_TEXT_ONLY=1 ;;
++    --distinct-base-tasks) DISTINCT_BASE_TASKS=1 ;;
++    *)
++      if ! spec="$(find_category_spec "$1")"; then
++        echo "[run_all] ERROR: unknown category or run id: $1" >&2
++        echo "[run_all] Available categories:" >&2
++        list_categories >&2
++        exit 2
++      fi
++      SELECTED_SPECS+=("${spec}")
++      ;;
+   esac
++  shift
+ done
+ 
+-if [[ "${LIST_ONLY}" == "1" ]]; then
+-  list_categories
+-  exit 0
+-fi
+-
+-REQUESTED_CATEGORIES=()
+-if [[ ${#CLI_CATEGORIES[@]} -gt 0 ]]; then
+-  REQUESTED_CATEGORIES=("${CLI_CATEGORIES[@]}")
+-else
+-  REQUESTED_CATEGORIES=("${CATEGORIES[@]}")
+-fi
+-
+-SELECTED_SPECS=()
+-if [[ ${#REQUESTED_CATEGORIES[@]} -eq 0 ]]; then
+-  append_all_specs
+-else
+-  for category in "${REQUESTED_CATEGORIES[@]}"; do
+-    if [[ "${category}" == "all" ]]; then
+-      append_all_specs
+-      continue
+-    fi
+-
+-    if ! spec="$(find_category_spec "${category}")"; then
+-      echo "[run_all] ERROR: unknown category or run id: ${category}" >&2
+-      echo "[run_all] Available categories:" >&2
+-      list_categories >&2
++if [[ ${#SELECTED_SPECS[@]} -eq 0 ]]; then
++  SELECTED_SPECS=("${CATEGORY_SPECS[@]}")
++fi
++
++if [[ "${DISTINCT_BASE_TASKS}" == "1" ]]; then
++  for spec in "${SELECTED_SPECS[@]}"; do
++    if [[ "${spec}" != run1\|* ]]; then
++      echo "ERROR: --distinct-base-tasks currently requires run1 (Background Textures) only" >&2
+       exit 2
+     fi
+-    SELECTED_SPECS+=("${spec}")
+   done
++fi
++
++if [[ "${WAM_BACKEND}" == "openvino" ]]; then
++  export WAM_OV_MODEL_DIR="${WAM_OV_MODEL_DIR:-${KAIROS_WAM_ROOT}/../action-native-export}"
++  export WAM_OV_DEVICE="${WAM_OV_DEVICE:-GPU}"
++  export WAM_OV_QWEN_DEVICE="${WAM_OV_QWEN_DEVICE:-GPU}"
++  if [[ ! -f "${WAM_OV_MODEL_DIR}/io_manifest.json" ]]; then
++    echo "ERROR: missing OV manifest: ${WAM_OV_MODEL_DIR}/io_manifest.json" >&2
++    exit 2
++  fi
++  export EVAL_OUTPUT_ROOT="${EVAL_OUTPUT_ROOT}/openvino"
+ fi
+ 
+ run_category() (
+   local spec="$1"
+-  local run_job category wam_gpu_ids eval_gpus num_gpus max_tasks_per_gpu default_dit
++  local run_job category wam_gpu_ids eval_gpus
+   local run_ts workdir batch_output_dir wam_log
+-  local -a server_args client_args
+-
+-  IFS='|' read -r run_job category wam_gpu_ids eval_gpus num_gpus max_tasks_per_gpu default_dit <<<"${spec}"
++  local -a eval_gpu_list server_args client_args
++
++  IFS='|' read -r run_job category wam_gpu_ids eval_gpus <<<"${spec}"
+ 
+   export RUN_JOB="${run_job}"
+-  export WAM_GPU_IDS="${wam_gpu_ids}"
+-  export WAM_PRETRAINED_DIT="${WAM_PRETRAINED_DIT:-${default_dit}}"
+-  validate_checkpoint
+-  local requested_eval_gpus="${eval_gpus}"
+-  eval_gpus="$(resolve_eval_gpu_ids "${requested_eval_gpus}" "${num_gpus}")"
++  export WAM_GPU_IDS="${WAM_XPU_IDS_OVERRIDE:-${WAM_GPU_IDS_OVERRIDE:-${wam_gpu_ids}}}"
++  if [[ "${WAM_BACKEND}" == "pytorch" ]]; then
++    validate_checkpoint
++  fi
++  eval_gpus="${EVAL_XPU_IDS_OVERRIDE:-${EVAL_GPU_IDS_OVERRIDE:-${eval_gpus}}}"
++  IFS=',' read -r -a eval_gpu_list <<<"${eval_gpus}"
++  export NUM_GPUS="${#eval_gpu_list[@]}"
++  if [[ -z "${EVAL_XPU_IDS_OVERRIDE:-}" ]]; then
++    check_eval_gpus "${eval_gpus}" "${NUM_GPUS}"
++  fi
+ 
+   run_ts="${RUN_JOB}_$(date +%Y%m%d_%H%M%S)"
+   workdir="${OUTPUT_ROOT}/${RUN_JOB}"
+-  wam_log="${WAM_LOG:-${workdir}/wam_server.log}"
++  if [[ "${WAM_BACKEND}" == "openvino" ]]; then
++    wam_log="${WAM_LOG:-${workdir}/wam_server_openvino_${run_ts}.log}"
++  else
++    wam_log="${WAM_LOG:-${workdir}/wam_server.log}"
++  fi
+   batch_output_dir="${EVAL_OUTPUT_DIR:-${EVAL_OUTPUT_ROOT}/${TASK_CONFIG}/by_category_${run_ts}}"
+ 
+   export TORCHINDUCTOR_CACHE_DIR="${TORCHINDUCTOR_CACHE_DIR:-${workdir}/torch_inductor_cache}"
+-  export BATCH_TS="${BATCH_TS:-${run_ts}}"
+   export CUDA_VISIBLE_DEVICES="${eval_gpus}"
+-  export EVAL_GPU_IDS="${eval_gpus}"
+-  # The underlying LIBERO scheduler still reads this internal variable.
+-  export EVAL_GPUS="${EVAL_GPU_IDS}"
+-  export NUM_GPUS="${num_gpus}"
+-  export MULTIRUN_NUM_GPUS="${num_gpus}"
+-  export MAX_TASKS_PER_GPU="${max_tasks_per_gpu}"
+-  export MAX_LAUNCH_PER_ROUND="${MAX_LAUNCH_PER_ROUND:-$((NUM_GPUS * MAX_TASKS_PER_GPU))}"
+   export MODEL_ENDPOINT="${MODEL_ENDPOINT:-http://127.0.0.1:${WAM_PORT}}"
+-  export WAM_HEALTH_URL="${WAM_HEALTH_URL:-http://127.0.0.1:${WAM_PORT}/health}"
+   export EVAL_OUTPUT_DIR="${batch_output_dir}"
+ 
+   mkdir -p "${workdir}" "${TORCHINDUCTOR_CACHE_DIR}" "$(dirname "${wam_log}")" "${batch_output_dir}"
++
++  "${SERVER_PYTHON}" - <<'PY'
++import json
++import os
++from pathlib import Path
++
++backend = os.environ["WAM_BACKEND"]
++metadata = {
++    "backend": backend,
++    "native_config": os.environ["WAM_CFG_PATH"],
++    "suite": os.environ["EVAL_SUITE"],
++    "num_trials": int(os.environ["NUM_TRIALS"]),
++    "dataset_stats": os.environ["DATASET_STATS_PATH"],
++}
++if backend == "openvino":
++    root = Path(os.environ["WAM_OV_MODEL_DIR"]).resolve()
++    manifest = json.loads((root / "io_manifest.json").read_text())
++    effective_qwen = dict(manifest["qwen"])
++    if os.environ.get("WAM_OV_QWEN_TEXT_ONLY", "0") == "1":
++        effective_qwen["drop_image"] = True
++    metadata.update(
++        model_dir=str(root), ov_device=os.environ["WAM_OV_DEVICE"],
++        qwen_device=os.environ["WAM_OV_QWEN_DEVICE"], qwen=effective_qwen,
++        qwen_export_settings=manifest["qwen"],
++        scheduler="FlowMatchScheduler, shift=5, Euler, host FP32",
++        model_lifetime="staged; one compiled component at a time",
++    )
++else:
++    metadata.update(
++        checkpoint=os.environ["WAM_PRETRAINED_DIT"],
++        qwen_drop_image=os.environ["QW_DROP_IMG_IN_VLM"] == "1",
++        qwen_remove_system_prompt=os.environ.get("QW_RM_SYS_PROMPT_IN_VLM", "0") == "1",
++    )
++path = Path(os.environ["EVAL_OUTPUT_DIR"]) / "backend_metadata.json"
++path.write_text(json.dumps(metadata, indent=2) + "\n")
++print(f"[backend] {backend}: {path}", flush=True)
++PY
+ 
+   echo "[${RUN_JOB}] category=${category}"
+   echo "[${RUN_JOB}] server_python=${SERVER_PYTHON}"
+   echo "[${RUN_JOB}] eval_python=${EVAL_PYTHON}"
+-  echo "[${RUN_JOB}] wam_gpus=${WAM_GPU_IDS} requested_eval_gpu_ids=${requested_eval_gpus} eval_gpu_ids=${EVAL_GPU_IDS} endpoint=${MODEL_ENDPOINT}"
++  echo "[${RUN_JOB}] wam_gpus=${WAM_GPU_IDS} eval_gpu_ids=${eval_gpus} num_gpus=${NUM_GPUS} max_tasks_per_gpu=${MAX_TASKS_PER_GPU} endpoint=${MODEL_ENDPOINT}"
++  echo "[${RUN_JOB}] wam_xpu_ids=${WAM_XPU_IDS_OVERRIDE:-unset} eval_xpu_egl_ids=${EVAL_XPU_IDS_OVERRIDE:-unset}"
+   echo "[${RUN_JOB}] inherited CUDA_VISIBLE_DEVICES=${ORIGINAL_CUDA_VISIBLE_DEVICES} NVIDIA_VISIBLE_DEVICES=${ORIGINAL_NVIDIA_VISIBLE_DEVICES}"
+   echo "[${RUN_JOB}] checkpoint=${WAM_PRETRAINED_DIT}"
++  echo "[${RUN_JOB}] backend=${WAM_BACKEND} ov_model_dir=${WAM_OV_MODEL_DIR:-unset} ov_device=${WAM_OV_DEVICE:-unset} ov_qwen_device=${WAM_OV_QWEN_DEVICE:-unset}"
+   echo "[${RUN_JOB}] output_root=${OUTPUT_ROOT}"
+   echo "[${RUN_JOB}] eval_output_dir=${batch_output_dir}"
+   echo "[${RUN_JOB}] dataset_stats_path=${DATASET_STATS_PATH}"
+   echo "[${RUN_JOB}] mujoco_gl=${MUJOCO_GL} pyopengl_platform=${PYOPENGL_PLATFORM} egl_vendor=${LIBERO_EGL_VENDOR_MODE_RESOLVED:-unset} egl_device_id_mode=${LIBERO_EGL_DEVICE_ID_MODE:-local}"
+ 
+   libero_preflight_egl_devices
+-  libero_preflight_worker_render_contexts "${RUN_JOB}" "${EVAL_GPU_IDS}"
++  libero_preflight_worker_render_contexts "${RUN_JOB}" "${eval_gpus}"
+ 
+   server_args=(--host "${WAM_HOST}" --port "${WAM_PORT}")
+   (
+@@ -464,6 +381,12 @@
+     --suite "${EVAL_SUITE}"
+     --categories "${category}"
+   )
++  if [[ -n "${MAX_TASKS_PER_CATEGORY}" ]]; then
++    client_args+=(--max-tasks "${MAX_TASKS_PER_CATEGORY}")
++  fi
++  if [[ "${DISTINCT_BASE_TASKS}" == "1" ]]; then
++    client_args+=(--distinct-base-tasks)
++  fi
+   if [[ -n "${START_FROM}" ]]; then
+     client_args+=(--start-from "${START_FROM}")
+   fi
+@@ -481,7 +404,7 @@
+     "ckpt=${CKPT}"
+     "EVALUATION.dataset_stats_path=${DATASET_STATS_PATH}"
+     "EVALUATION.num_trials=${NUM_TRIALS}"
+-    "MULTIRUN.num_gpus=${MULTIRUN_NUM_GPUS}"
++    "MULTIRUN.num_gpus=${NUM_GPUS}"
+     "MULTIRUN.max_tasks_per_gpu=${MAX_TASKS_PER_GPU}"
+   )
+ 
+@@ -491,9 +414,13 @@
+ 
+ echo "[run_all] selected categories:"
+ for spec in "${SELECTED_SPECS[@]}"; do
+-  IFS='|' read -r run_job category wam_gpu_ids eval_gpus num_gpus max_tasks_per_gpu dit <<<"${spec}"
+-  echo "  - ${run_job}: ${category} (WAM_GPU_IDS=${wam_gpu_ids}, EVAL_GPU_IDS=${eval_gpus}, NUM_GPUS=${num_gpus}, MAX_TASKS_PER_GPU=${max_tasks_per_gpu})"
++  print_spec "${spec}"
+ done
++
++if [[ -n "${EVAL_XPU_IDS_OVERRIDE:-}" ]]; then
++  export LIBERO_EGL_VENDOR_MODE="${LIBERO_EGL_VENDOR_MODE:-system}"
++  export LIBERO_EGL_DEVICE_ID_MODE="${LIBERO_EGL_DEVICE_ID_MODE:-physical}"
++fi
+ 
+ libero_configure_egl_backend
+ 
+--- /dev/null
++++ b/benchmarks/libero_plus/configs/libero_wam_infer_config_ptl.py
+@@ -0,0 +1,12 @@
++import os
++
++_base_ = "./libero_wam_infer_config_xpu.py"
++
++pipeline = dict(
++    pipeline_args=dict(
++        stream_dit_weights=True,
++        vram_management_enabled=False,
++        text_encoder_device="cpu",
++        vae_path=os.environ["WAM_VAE_PATH"],
++    ),
++)
+--- /dev/null
++++ b/benchmarks/libero_plus/requirements-eval-ptl.txt
+@@ -0,0 +1,35 @@
++# PTL simulator/client only. Install in a separate Python 3.10 environment:
++# uv pip install --python "$EVAL_PYTHON" --torch-backend cpu -r requirements-eval-ptl.txt
++# Never install this file into the working Kairos XPU inference environment.
++hydra-core==1.2.0
++omegaconf==2.3.0
++accelerate==1.12.0
++numpy==1.26.4
++pillow==12.0.0
++imageio==2.37.0
++imageio-ffmpeg==0.6.0
++requests==2.33.1
++tqdm==4.66.5
++pandas==2.2.3
++PyYAML==6.0.3
++torch==2.7.1+cpu
++torchvision==0.22.1+cpu
++robosuite==1.4.0
++mujoco==3.3.2
++bddl==1.0.1
++easydict==1.9
++gym==0.25.2
++opencv-python==4.6.0.66
++h5py==3.16.0
++scipy==1.13.1
++matplotlib==3.5.3
++robomimic==0.2.0
++lxml==6.0.4
++glfw==2.10.0
++PyOpenGL==3.1.10
++# LIBERO-Plus image perturbations and local eval-client imports.
++Wand==0.6.13
++scikit-image==0.25.2
++GitPython==3.1.45
++future==1.0.0
++rich==14.2.0
+--- /dev/null
++++ b/benchmarks/libero_plus/smoke_simulator.py
+@@ -0,0 +1,142 @@
++"""Verify a LIBERO-Plus task on PTL without a model server or policy rollout."""
++
++import argparse
++import json
++import os
++from pathlib import Path
++import subprocess
++import sys
++import time
++
++from libero import libero as libero_package
++from libero.libero import benchmark, get_libero_path
++from libero.libero.envs import OffScreenRenderEnv
++import mujoco
++import numpy as np
++from OpenGL import GL
++from PIL import Image
++from robosuite.utils.binding_utils import GLContext
++import torch
++
++
++def main() -> None:
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--output-dir", type=Path, required=True)
++    args = parser.parse_args()
++    started = time.perf_counter()
++    root = Path(os.environ["LIBERO_PKG_ROOT"]).resolve()
++    package = Path(libero_package.__file__).resolve()
++    if not package.is_relative_to(root):
++        raise RuntimeError(f"Wrong LIBERO package imported: {package}")
++    if torch.version.cuda is not None:
++        raise RuntimeError("The PTL simulator client must use CPU Torch")
++    for key in ("bddl_files", "init_states", "assets"):
++        path = Path(get_libero_path(key))
++        if not path.is_dir():
++            raise FileNotFoundError(f"Missing {key}: {path}")
++
++    device_id = int(os.environ["MUJOCO_EGL_DEVICE_ID"])
++    context = GLContext(32, 32, device_id)
++    try:
++        context.make_current()
++        vendor_raw = GL.glGetString(GL.GL_VENDOR)
++        renderer_raw = GL.glGetString(GL.GL_RENDERER)
++        if vendor_raw is None or renderer_raw is None:
++            raise RuntimeError("No active OpenGL renderer")
++        vendor = vendor_raw.decode("utf-8")
++        renderer = renderer_raw.decode("utf-8")
++        if vendor != "Intel" or "intel" not in renderer.lower():
++            raise RuntimeError(f"Expected Intel hardware rendering, got {vendor}: {renderer}")
++    finally:
++        context.free()
++
++    suite = benchmark.get_benchmark_dict()["libero_spatial"](task_order_index=0)
++    task = suite.get_task(0)
++    bddl = Path(suite.get_task_bddl_file_path(0))
++    if not bddl.is_file():
++        raise FileNotFoundError(bddl)
++    # The official getter maps table/view variants to their underlying states.
++    states = suite.get_task_init_states_ori(0)
++    if not np.isfinite(np.asarray(states[0])).all():
++        raise ValueError("Non-finite official initial state")
++    classification = json.loads(
++        (root / "libero/libero/benchmark/task_classification.json").read_text()
++    )
++    category = next(
++        record["category"]
++        for record in classification["libero_spatial"]
++        if record["name"] == task.name
++    )
++    output = args.output_dir.resolve()
++    output.mkdir(parents=True, exist_ok=False)
++    env = OffScreenRenderEnv(
++        bddl_file_name=str(bddl),
++        camera_heights=256,
++        camera_widths=256,
++        render_gpu_device_id=device_id,
++    )
++    try:
++        env.seed(0)
++        env.reset()
++        env.set_init_state(states[0])
++        initial_time = float(env.sim.data.time)
++        for _ in range(5):
++            obs, _, _, _ = env.step([0, 0, 0, 0, 0, 0, -1])
++        final_time = float(env.sim.data.time)
++        if final_time <= initial_time:
++            raise RuntimeError("Simulation time did not advance")
++        if not np.isfinite(env.get_sim_state()).all():
++            raise ValueError("Non-finite simulator state after stepping")
++        views = []
++        cameras = {}
++        for key in ("agentview_image", "robot0_eye_in_hand_image"):
++            image = np.asarray(obs[key])
++            if image.shape != (256, 256, 3) or image.dtype != np.uint8:
++                raise ValueError(f"Invalid camera {key}: {image.shape}/{image.dtype}")
++            if image.max() == image.min():
++                raise ValueError(f"Uniform camera image: {key}")
++            cameras[key] = {
++                "shape": list(image.shape),
++                "dtype": str(image.dtype),
++                "std": float(image.std()),
++            }
++            image = np.ascontiguousarray(image[::-1, ::-1])
++            Image.fromarray(image).save(output / f"{key}.png")
++            views.append(image)
++        Image.fromarray(np.concatenate(views, axis=1)).save(output / "paired_observation.png")
++        report = {
++            "status": "simulator_smoke_passed",
++            "python": sys.version,
++            "python_executable": sys.executable,
++            "torch": torch.__version__,
++            "mujoco": mujoco.__version__,
++            "libero_package": str(package),
++            "libero_revision": subprocess.check_output(
++                ["git", "-C", str(root), "rev-parse", "HEAD"], text=True
++            ).strip(),
++            "egl_device_id": device_id,
++            "gl_vendor": vendor,
++            "gl_renderer": renderer,
++            "suite": "libero_spatial",
++            "task_id": 0,
++            "task_name": task.name,
++            "instruction": task.language,
++            "category": category,
++            "seed": 0,
++            "simulation_steps": 5,
++            "simulation_time_before": initial_time,
++            "simulation_time_after": final_time,
++            "cameras": cameras,
++            "policy_rollouts": 0,
++            "task_success_rate": None,
++        }
++    finally:
++        env.close()
++    report["wall_seconds"] = time.perf_counter() - started
++    (output / "report.json").write_text(json.dumps(report, indent=2) + "\n")
++    print("SIMULATOR SMOKE PASS:", task.name, category, renderer)
++    print("Report:", output / "report.json")
++
++
++if __name__ == "__main__":
++    main()
+--- a/benchmarks/libero_plus/kairos_wam/experiments/libero/eval_libero_single.py
++++ b/benchmarks/libero_plus/kairos_wam/experiments/libero/eval_libero_single.py
+@@ -41,6 +41,7 @@
+ from kairoswam.utils.pytorch_utils import set_global_seed
+ from libero.libero import benchmark
+ from action_ensembler import ActionEnsembler
++from libero_plus_eval_utils import get_task_suite
+ 
+ OmegaConf.register_new_resolver("eval", eval)
+ OmegaConf.register_new_resolver("max", lambda x: max(x))
+@@ -102,6 +103,10 @@
+ def _resolve_eval_device(cfg: DictConfig) -> str:
+     eval_device = cfg.EVALUATION.get("device")
+     if eval_device is not None:
++        if str(eval_device).startswith("cuda") and not torch.cuda.is_available():
++            # Model inference runs on the WAM server; preprocessing can use the CPU.
++            logging.warning("EVALUATION.device=%s but CUDA is unavailable; using cpu", eval_device)
++            return "cpu"
+         return str(eval_device)
+     return "cuda" if torch.cuda.is_available() else "cpu"
+ 
+@@ -779,15 +784,12 @@
+     if bool(cfg.EVALUATION.get("visualize_future_video", False)):
+         predicted_video_dir.mkdir(parents=True, exist_ok=True)
+ 
+-    benchmark_dict = benchmark.get_benchmark_dict()
+     if category_value is not None and str(category_value).strip() != "":
+-        task_suite = benchmark_dict[cfg.EVALUATION.task_suite_name](
+-            category_value=str(category_value)
+-        )
++        task_suite = get_task_suite(str(cfg.EVALUATION.task_suite_name), str(category_value))
+     elif str(cfg.EVALUATION.task_suite_name) == "libero_mix":
+         raise ValueError("EVALUATION.category_value must be set for task_suite_name=libero_mix.")
+     else:
+-        task_suite = benchmark_dict[cfg.EVALUATION.task_suite_name]()
++        task_suite = get_task_suite(str(cfg.EVALUATION.task_suite_name))
+     task = task_suite.get_task(cfg.EVALUATION.task_id)
+     initial_states = list(task_suite.get_task_init_states(cfg.EVALUATION.task_id))
+     if not initial_states:
+--- a/benchmarks/libero_plus/kairos_wam/experiments/libero/libero_plus_eval_utils.py
++++ b/benchmarks/libero_plus/kairos_wam/experiments/libero/libero_plus_eval_utils.py
+@@ -3,9 +3,16 @@
+ from __future__ import annotations
+ 
+ import json
++import inspect
++import logging
+ import os
+ from pathlib import Path
++import re
++from typing import TYPE_CHECKING
+ from typing import Iterable
++
++if TYPE_CHECKING:
++    from libero.libero.benchmark import Task
+ 
+ LIBERO_PLUS_SUITES = (
+     "libero_spatial",
+@@ -26,6 +33,76 @@
+     / "benchmark"
+     / "task_classification.json"
+ )
++
++
++class ClassifiedTaskSuite:
++    """Category view of official tasks without changing the installed LIBERO package."""
++
++    def __init__(self, name: str, tasks: list[Task]):
++        self.name = name
++        self.tasks = tasks
++        self.n_tasks = len(tasks)
++
++    def get_task(self, index: int) -> Task:
++        return self.tasks[index]
++
++    def get_task_init_states(self, index: int):
++        import torch
++        from libero.libero import get_libero_path
++
++        task = self.get_task(index)
++        name = task.init_states_file
++        root = Path(get_libero_path("init_states"))
++        if "_add_" in name or "_level" in name:
++            path = root / "libero_newobj" / task.problem_folder / name
++        else:
++            for marker in ("_language_", "_view_", "_light_"):
++                if marker in name:
++                    name = name.split(marker)[0] + "." + name.rsplit(".", 1)[1]
++                    break
++            name = re.sub(r"_(?:table|tb)_\d+", "", name)
++            path = root / task.problem_folder / name
++        if not path.is_file():
++            raise FileNotFoundError(f"Official initial state not found for {task.name}: {path}")
++        # Official LIBERO initial states contain NumPy objects, not just tensors.
++        states = torch.load(path, map_location="cpu", weights_only=False)
++        if states.ndim == 1:
++            states = states.reshape(1, -1)
++        return states
++
++
++def get_task_suite(suite_name: str, category_value: str | None = None):
++    from libero.libero import benchmark, get_libero_path
++    from libero.libero.envs.bddl_utils import get_problem_info
++
++    constructor = benchmark.get_benchmark_dict()[suite_name]
++    if category_value is None:
++        if suite_name == "libero_mix":
++            raise ValueError("libero_mix requires a category_value")
++        return constructor()
++    if "category_value" in inspect.signature(constructor).parameters:
++        return constructor(category_value=category_value)
++    if suite_name not in (*LIBERO_PLUS_SUITES, "libero_mix"):
++        raise ValueError(f"Unsupported classified suite: {suite_name}")
++    classification = json.loads(TASK_CLASSIFICATION_PATH.read_text())
++    suites = LIBERO_PLUS_SUITES if suite_name == "libero_mix" else (suite_name,)
++    tasks = []
++    for name in suites:
++        for record in classification[name]:
++            if record["category"] != category_value:
++                continue
++            task = benchmark.task_maps[name][record["name"]]
++            bddl_name = task.bddl_file.split("_view_")[0]
++            if not bddl_name.endswith(".bddl"):
++                bddl_name += ".bddl"
++            bddl = Path(get_libero_path("bddl_files")) / task.problem_folder / bddl_name
++            instruction = get_problem_info(str(bddl))["language_instruction"]
++            tasks.append(task._replace(language=instruction))
++    if not tasks:
++        raise ValueError(f"No official {suite_name} tasks for category {category_value!r}")
++    logging.info("Using official classification: suite=%s category=%s tasks=%s",
++                 suite_name, category_value, len(tasks))
++    return ClassifiedTaskSuite(suite_name, tasks)
+ 
+ 
+ def sanitize_category_value(category_value: str) -> str:
+--- a/benchmarks/libero_plus/kairos_wam/experiments/libero/run_libero_manager.py
++++ b/benchmarks/libero_plus/kairos_wam/experiments/libero/run_libero_manager.py
+@@ -1,241 +1,259 @@
+-import os
+-import shlex
+-import subprocess
+-from datetime import datetime
+-from pathlib import Path
+-
+-import hydra
+-from hydra.core.hydra_config import HydraConfig
+-from libero.libero import benchmark
+-from omegaconf import DictConfig, OmegaConf
+-
+-from libero_plus_eval_utils import LIBERO_PLUS_SUITES, resolve_category_values
+-
+-
+-def _resolve_suite_names(task_suite_names: list[str], include_libero_mix: bool) -> tuple[list[str], bool]:
+-    """Resolve which benchmarks to run.
+-
+-    - ``task_suite_names: [libero_mix]`` → mix only (no fallback to the four base suites).
+-    - ``task_suite_names: []`` with no mix → all four base suites (legacy default).
+-    - ``include_libero_mix: true`` adds ``libero_mix`` on top of selected base suites.
+-    """
+-    suites: list[str] = []
+-    has_mix = False
+-    for name in task_suite_names:
+-        if name == "libero_mix":
+-            has_mix = True
+-            continue
+-        if name in LIBERO_PLUS_SUITES:
+-            suites.append(name)
+-    # Fallback only when nothing was explicitly selected (not for mix-only runs).
+-    if not suites and not has_mix:
+-        suites = list(LIBERO_PLUS_SUITES)
+-    if include_libero_mix:
+-        has_mix = True
+-    return suites, has_mix
+-
+-
+-def create_task_file(
+-    output_file: Path,
+-    task_suite_names: list[str],
+-    *,
+-    category_value: str | None = None,
+-    category_values: list[str] | None = None,
+-    run_all_categories: bool = False,
+-    include_libero_mix: bool = True,
+-) -> Path:
+-    benchmark_dict = benchmark.get_benchmark_dict()
+-    output_file.parent.mkdir(parents=True, exist_ok=True)
+-
+-    if run_all_categories:
+-        categories = resolve_category_values(category_values)
+-        suites, use_mix = _resolve_suite_names(task_suite_names, include_libero_mix)
+-    else:
+-        if category_value is None or str(category_value).strip() == "":
+-            raise ValueError(
+-                "EVALUATION.category_value is required unless MULTIRUN.run_all_categories=true."
+-            )
+-        categories = [str(category_value)]
+-        suites, use_mix = _resolve_suite_names(task_suite_names, include_libero_mix)
+-        if not suites and not use_mix:
+-            raise ValueError(
+-                "No evaluation suites selected. Set MULTIRUN.task_suite_names "
+-                "(e.g. libero_spatial or libero_mix) or include_libero_mix=true."
+-            )
+-
+-    total_tasks = 0
+-    with output_file.open("w", encoding="utf-8") as f:
+-        for cat in categories:
+-            print(f"\n[category] {cat}")
+-            for suite_name in suites:
+-                task_suite = benchmark_dict[suite_name](category_value=str(cat))
+-                n_tasks = int(task_suite.n_tasks)
+-                print(f"  {suite_name}: {n_tasks} tasks")
+-                for task_id in range(n_tasks):
+-                    f.write(f"{suite_name},{task_id},{cat}\n")
+-                    total_tasks += 1
+-            if use_mix:
+-                task_suite = benchmark_dict["libero_mix"](category_value=str(cat))
+-                n_tasks = int(task_suite.n_tasks)
+-                print(f"  libero_mix: {n_tasks} tasks")
+-                for task_id in range(n_tasks):
+-                    f.write(f"libero_mix,{task_id},{cat}\n")
+-                    total_tasks += 1
+-
+-    print(f"\nTask list created: {output_file}")
+-    print(f"Categories: {len(categories)}")
+-    print(f"Suites: {list(suites)} + {'libero_mix' if use_mix else '(no mix)'}")
+-    print(f"Total tasks: {total_tasks}")
+-    return output_file
+-
+-
+-def _is_blocked_override(raw_override: str) -> bool:
+-    key = raw_override.split("=", 1)[0].lstrip("+~")
+-    blocked_exact = {
+-        "task",
+-        "ckpt",
+-        "gpu_id",
+-        "EVALUATION.task_suite_name",
+-        "EVALUATION.task_id",
+-    }
+-    if key in blocked_exact:
+-        return True
+-    return key.startswith("MULTIRUN.") or key.startswith("hydra.")
+-
+-
+-def collect_worker_overrides() -> list[str]:
+-    hydra_overrides = list(HydraConfig.get().overrides.task)
+-    return [ov for ov in hydra_overrides if not _is_blocked_override(ov)]
+-
+-
+-def _resolve_worker_task_choice() -> str:
+-    task_choice = HydraConfig.get().runtime.choices.get("task")
+-    if task_choice is None or str(task_choice).strip() == "":
+-        raise ValueError(
+-            "Hydra task choice is empty. Please pass task=... (e.g., task=world_action_model_forward_224)."
+-        )
+-    return str(task_choice)
+-
+-
+-def run_evaluation(
+-    *,
+-    task_file: Path,
+-    task_choice: str,
+-    ckpt: str,
+-    num_gpus: int,
+-    num_trials: int,
+-    max_tasks_per_gpu: int,
+-    output_dir: Path,
+-    extra_overrides: list[str],
+-    category_value: str | None = None,
+-) -> None:
+-    script_path = Path("experiments/libero/run_libero_parallel_test.sh")
+-    if not script_path.exists():
+-        raise FileNotFoundError(f"Evaluation script not found: {script_path}")
+-
+-    root_dir = os.getcwd()
+-    output_dir.mkdir(parents=True, exist_ok=True)
+-    extra_args = shlex.join(extra_overrides) if extra_overrides else ""
+-    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
+-
+-    env = os.environ.copy()
+-    env.update(
+-        {
+-            "CONFIG": task_choice,
+-            "CKPT": ckpt,
+-            "NUM_GPUS": str(num_gpus),
+-            "NUM_TRIALS": str(num_trials),
+-            "MAX_TASKS_PER_GPU": str(max_tasks_per_gpu),
+-            "ROOT_DIR": root_dir,
+-            "RUN_ID": run_id,
+-            "OUTPUT_DIR": str(output_dir),
+-            "EXTRA_ARGS": extra_args,
+-            "EXP_NAME": os.environ.get("EXP_NAME", ""),
+-        }
+-    )
+-    if category_value is not None and str(category_value).strip() != "":
+-        env["LIBERO_CATEGORY_VALUE"] = str(category_value)
+-
+-    print("\nStarting evaluation (Hydra manager)...")
+-    print(f"task: {task_choice}")
+-    print(f"Checkpoint: {ckpt}")
+-    print(f"Number of GPUs: {num_gpus}")
+-    print(f"Trials per task: {num_trials}")
+-    print(f"Max tasks per GPU: {max_tasks_per_gpu}")
+-    print(f"Output directory: {output_dir}")
+-    if extra_args:
+-        print(f"Forwarded overrides: {extra_args}")
+-
+-    try:
+-        subprocess.run(
+-            ["bash", str(script_path), str(task_file)],
+-            env=env,
+-            check=True,
+-            text=True,
+-            capture_output=False,
+-        )
+-    except subprocess.CalledProcessError as e:
+-        print(f"Evaluation script failed with return code: {e.returncode}")
+-        failed_tasks = output_dir / "failed_tasks.txt"
+-        if failed_tasks.exists() and failed_tasks.stat().st_size > 0:
+-            print(f"Failed subtask list: {failed_tasks}")
+-            print(failed_tasks.read_text(encoding="utf-8"))
+-        raise
+-
+-
+-@hydra.main(version_base="1.3", config_path="../../configs", config_name="sim_libero.yaml")
+-def main(cfg: DictConfig):
+-    if cfg.ckpt is None:
+-        raise ValueError("ckpt must not be None.")
+-    if cfg.EVALUATION.output_dir is None:
+-        raise ValueError("EVALUATION.output_dir must not be None.")
+-
+-    task_choice = _resolve_worker_task_choice()
+-    manager = cfg.MULTIRUN
+-    run_all_categories = bool(manager.get("run_all_categories", False))
+-
+-    output_dir = Path(os.path.expanduser(os.path.expandvars(str(cfg.EVALUATION.output_dir))))
+-    output_dir.mkdir(parents=True, exist_ok=True)
+-
+-    task_file_cfg = manager.get("task_file")
+-    if task_file_cfg:
+-        task_file = Path(os.path.expanduser(os.path.expandvars(str(task_file_cfg))))
+-    else:
+-        task_file = output_dir / "tasks.txt"
+-
+-    category_values_cfg = manager.get("category_values")
+-    if category_values_cfg is not None:
+-        category_values = list(category_values_cfg)
+-    else:
+-        category_values = None
+-
+-    task_file = create_task_file(
+-        task_file,
+-        list(manager.task_suite_names),
+-        category_value=cfg.EVALUATION.get("category_value"),
+-        category_values=category_values,
+-        run_all_categories=run_all_categories,
+-        include_libero_mix=bool(manager.get("include_libero_mix", True)),
+-    )
+-
+-    OmegaConf.save(config=cfg, f=str(output_dir / "manager_config.yaml"))
+-
+-    if bool(manager.get("create_only", False)):
+-        print("create_only=True, only create the task list and exit.")
+-        return
+-
+-    run_evaluation(
+-        task_file=task_file,
+-        task_choice=task_choice,
+-        ckpt=str(cfg.ckpt),
+-        num_gpus=int(manager.num_gpus),
+-        num_trials=int(cfg.EVALUATION.num_trials),
+-        max_tasks_per_gpu=int(manager.max_tasks_per_gpu),
+-        output_dir=output_dir,
+-        extra_overrides=collect_worker_overrides(),
+-        category_value=None if run_all_categories else cfg.EVALUATION.get("category_value"),
+-    )
+-
+-
+-if __name__ == "__main__":
+-    main()
++import os
++import re
++import shlex
++import subprocess
++from datetime import datetime
++from pathlib import Path
++
++import hydra
++from hydra.core.hydra_config import HydraConfig
++from libero.libero import benchmark
++from omegaconf import DictConfig, OmegaConf
++
++from libero_plus_eval_utils import LIBERO_PLUS_SUITES, get_task_suite, resolve_category_values
++
++
++def _resolve_suite_names(task_suite_names: list[str], include_libero_mix: bool) -> tuple[list[str], bool]:
++    """Resolve which benchmarks to run.
++
++    - ``task_suite_names: [libero_mix]`` → mix only (no fallback to the four base suites).
++    - ``task_suite_names: []`` with no mix → all four base suites (legacy default).
++    - ``include_libero_mix: true`` adds ``libero_mix`` on top of selected base suites.
++    """
++    suites: list[str] = []
++    has_mix = False
++    for name in task_suite_names:
++        if name == "libero_mix":
++            has_mix = True
++            continue
++        if name in LIBERO_PLUS_SUITES:
++            suites.append(name)
++    # Fallback only when nothing was explicitly selected (not for mix-only runs).
++    if not suites and not has_mix:
++        suites = list(LIBERO_PLUS_SUITES)
++    if include_libero_mix:
++        has_mix = True
++    return suites, has_mix
++
++
++def create_task_file(
++    output_file: Path,
++    task_suite_names: list[str],
++    *,
++    category_value: str | None = None,
++    category_values: list[str] | None = None,
++    run_all_categories: bool = False,
++    include_libero_mix: bool = True,
++    max_tasks_per_category: int | None = None,
++    distinct_base_tasks: bool = False,
++) -> Path:
++    if max_tasks_per_category is not None and max_tasks_per_category <= 0:
++        raise ValueError("max_tasks_per_category must be a positive integer")
++    output_file.parent.mkdir(parents=True, exist_ok=True)
++
++    if run_all_categories:
++        categories = resolve_category_values(category_values)
++        suites, use_mix = _resolve_suite_names(task_suite_names, include_libero_mix)
++    else:
++        if category_value is None or str(category_value).strip() == "":
++            raise ValueError(
++                "EVALUATION.category_value is required unless MULTIRUN.run_all_categories=true."
++            )
++        categories = [str(category_value)]
++        suites, use_mix = _resolve_suite_names(task_suite_names, include_libero_mix)
++        if not suites and not use_mix:
++            raise ValueError(
++                "No evaluation suites selected. Set MULTIRUN.task_suite_names "
++                "(e.g. libero_spatial or libero_mix) or include_libero_mix=true."
++            )
++
++    if distinct_base_tasks and any(cat != "Background Textures" for cat in categories):
++        raise ValueError("distinct_base_tasks currently supports Background Textures only")
++
++    total_tasks = 0
++    with output_file.open("w", encoding="utf-8") as f:
++        for cat in categories:
++            category_tasks = 0
++            seen_base_tasks: set[tuple[str, str]] = set()
++            print(f"\n[category] {cat}")
++            for suite_name in [*suites, *(["libero_mix"] if use_mix else [])]:
++                task_suite = get_task_suite(suite_name, str(cat))
++                selected_ids = []
++                for task_id in range(int(task_suite.n_tasks)):
++                    if max_tasks_per_category is not None and category_tasks >= max_tasks_per_category:
++                        break
++                    if distinct_base_tasks:
++                        task = task_suite.get_task(task_id)
++                        base_name, removed = re.subn(r"_(?:table|tb)_\d+$", "", task.name)
++                        if removed != 1:
++                            raise ValueError(f"Unrecognized Background Textures variant: {task.name}")
++                        base_key = (task.problem_folder, base_name)
++                        if base_key in seen_base_tasks:
++                            continue
++                        seen_base_tasks.add(base_key)
++                        print(f"    task_id={task_id} base={base_name}: {task.language}")
++                    f.write(f"{suite_name},{task_id},{cat}\n")
++                    total_tasks += 1
++                    category_tasks += 1
++                    selected_ids.append(task_id)
++                print(f"  {suite_name}: {len(selected_ids)} tasks")
++
++    print(f"\nTask list created: {output_file}")
++    print(f"Categories: {len(categories)}")
++    print(f"Suites: {list(suites)} + {'libero_mix' if use_mix else '(no mix)'}")
++    print(f"Total tasks: {total_tasks}")
++    return output_file
++
++
++def _is_blocked_override(raw_override: str) -> bool:
++    key = raw_override.split("=", 1)[0].lstrip("+~")
++    blocked_exact = {
++        "task",
++        "ckpt",
++        "gpu_id",
++        "EVALUATION.task_suite_name",
++        "EVALUATION.task_id",
++    }
++    if key in blocked_exact:
++        return True
++    return key.startswith("MULTIRUN.") or key.startswith("hydra.")
++
++
++def collect_worker_overrides() -> list[str]:
++    hydra_overrides = list(HydraConfig.get().overrides.task)
++    return [ov for ov in hydra_overrides if not _is_blocked_override(ov)]
++
++
++def _resolve_worker_task_choice() -> str:
++    task_choice = HydraConfig.get().runtime.choices.get("task")
++    if task_choice is None or str(task_choice).strip() == "":
++        raise ValueError(
++            "Hydra task choice is empty. Please pass task=... (e.g., task=world_action_model_forward_224)."
++        )
++    return str(task_choice)
++
++
++def run_evaluation(
++    *,
++    task_file: Path,
++    task_choice: str,
++    ckpt: str,
++    num_gpus: int,
++    num_trials: int,
++    max_tasks_per_gpu: int,
++    output_dir: Path,
++    extra_overrides: list[str],
++    category_value: str | None = None,
++) -> None:
++    script_path = Path("experiments/libero/run_libero_parallel_test.sh")
++    if not script_path.exists():
++        raise FileNotFoundError(f"Evaluation script not found: {script_path}")
++
++    root_dir = os.getcwd()
++    output_dir.mkdir(parents=True, exist_ok=True)
++    extra_args = shlex.join(extra_overrides) if extra_overrides else ""
++    run_id = datetime.now().strftime("%Y%m%d_%H%M%S")
++
++    env = os.environ.copy()
++    env.update(
++        {
++            "CONFIG": task_choice,
++            "CKPT": ckpt,
++            "NUM_GPUS": str(num_gpus),
++            "NUM_TRIALS": str(num_trials),
++            "MAX_TASKS_PER_GPU": str(max_tasks_per_gpu),
++            "ROOT_DIR": root_dir,
++            "RUN_ID": run_id,
++            "OUTPUT_DIR": str(output_dir),
++            "EXTRA_ARGS": extra_args,
++            "EXP_NAME": os.environ.get("EXP_NAME", ""),
++        }
++    )
++    if category_value is not None and str(category_value).strip() != "":
++        env["LIBERO_CATEGORY_VALUE"] = str(category_value)
++
++    print("\nStarting evaluation (Hydra manager)...")
++    print(f"task: {task_choice}")
++    print(f"Checkpoint: {ckpt}")
++    print(f"Number of GPUs: {num_gpus}")
++    print(f"Trials per task: {num_trials}")
++    print(f"Max tasks per GPU: {max_tasks_per_gpu}")
++    print(f"Output directory: {output_dir}")
++    if extra_args:
++        print(f"Forwarded overrides: {extra_args}")
++
++    try:
++        subprocess.run(
++            ["bash", str(script_path), str(task_file)],
++            env=env,
++            check=True,
++            text=True,
++            capture_output=False,
++        )
++    except subprocess.CalledProcessError as e:
++        print(f"Evaluation script failed with return code: {e.returncode}")
++        failed_tasks = output_dir / "failed_tasks.txt"
++        if failed_tasks.exists() and failed_tasks.stat().st_size > 0:
++            print(f"Failed subtask list: {failed_tasks}")
++            print(failed_tasks.read_text(encoding="utf-8"))
++        raise
++
++
++@hydra.main(version_base="1.3", config_path="../../configs", config_name="sim_libero.yaml")
++def main(cfg: DictConfig):
++    if cfg.ckpt is None:
++        raise ValueError("ckpt must not be None.")
++    if cfg.EVALUATION.output_dir is None:
++        raise ValueError("EVALUATION.output_dir must not be None.")
++
++    task_choice = _resolve_worker_task_choice()
++    manager = cfg.MULTIRUN
++    run_all_categories = bool(manager.get("run_all_categories", False))
++
++    output_dir = Path(os.path.expanduser(os.path.expandvars(str(cfg.EVALUATION.output_dir))))
++    output_dir.mkdir(parents=True, exist_ok=True)
++
++    task_file_cfg = manager.get("task_file")
++    if task_file_cfg:
++        task_file = Path(os.path.expanduser(os.path.expandvars(str(task_file_cfg))))
++    else:
++        task_file = output_dir / "tasks.txt"
++
++    category_values_cfg = manager.get("category_values")
++    if category_values_cfg is not None:
++        category_values = list(category_values_cfg)
++    else:
++        category_values = None
++
++    task_file = create_task_file(
++        task_file,
++        list(manager.task_suite_names),
++        category_value=cfg.EVALUATION.get("category_value"),
++        category_values=category_values,
++        run_all_categories=run_all_categories,
++        include_libero_mix=bool(manager.get("include_libero_mix", True)),
++        max_tasks_per_category=manager.get("max_tasks_per_category"),
++        distinct_base_tasks=bool(manager.get("distinct_base_tasks", False)),
++    )
++
++    OmegaConf.save(config=cfg, f=str(output_dir / "manager_config.yaml"))
++
++    if bool(manager.get("create_only", False)):
++        print("create_only=True, only create the task list and exit.")
++        return
++
++    run_evaluation(
++        task_file=task_file,
++        task_choice=task_choice,
++        ckpt=str(cfg.ckpt),
++        num_gpus=int(manager.num_gpus),
++        num_trials=int(cfg.EVALUATION.num_trials),
++        max_tasks_per_gpu=int(manager.max_tasks_per_gpu),
++        output_dir=output_dir,
++        extra_overrides=collect_worker_overrides(),
++        category_value=None if run_all_categories else cfg.EVALUATION.get("category_value"),
++    )
++
++
++if __name__ == "__main__":
++    main()
+--- a/benchmarks/libero_plus/kairos_wam/experiments/libero/run_libero_plus_by_category.py
++++ b/benchmarks/libero_plus/kairos_wam/experiments/libero/run_libero_plus_by_category.py
+@@ -44,7 +44,11 @@
+     task_suite_names: list[str],
+     categories: list[str],
+     include_libero_mix: bool,
++    max_tasks_per_category: int | None = None,
++    distinct_base_tasks: bool = False,
+ ) -> dict[str, Path]:
++    if max_tasks_per_category is not None and max_tasks_per_category <= 0:
++        raise ValueError("max_tasks_per_category must be a positive integer")
+     lists_dir.mkdir(parents=True, exist_ok=True)
+     paths: dict[str, Path] = {}
+     for cat in categories:
+@@ -56,6 +60,8 @@
+             category_values=[cat],
+             run_all_categories=True,
+             include_libero_mix=include_libero_mix,
++            max_tasks_per_category=max_tasks_per_category,
++            distinct_base_tasks=distinct_base_tasks,
+         )
+         paths[cat] = out_file
+     return paths
+@@ -69,6 +75,10 @@
+     manager_args: list[str],
+     cwd: Path,
+     create_only: bool,
++    task_suite_names: list[str],
++    include_libero_mix: bool,
++    max_tasks_per_category: int | None = None,
++    distinct_base_tasks: bool = False,
+ ) -> None:
+     escaped_cat = str(category).replace("'", "\\'")
+     cmd = [
+@@ -77,10 +87,16 @@
+         f"EVALUATION.output_dir={batch_output_dir}",
+         f"MULTIRUN.task_file={task_file}",
+         "MULTIRUN.run_all_categories=false",
++        f"MULTIRUN.task_suite_names=[{','.join(task_suite_names)}]",
++        f"MULTIRUN.include_libero_mix={'true' if include_libero_mix else 'false'}",
+         f"EVALUATION.category_value='{escaped_cat}'",
+         f"MULTIRUN.create_only={'true' if create_only else 'false'}",
+         *manager_args,
+     ]
++    if max_tasks_per_category is not None:
++        cmd.append(f"+MULTIRUN.max_tasks_per_category={max_tasks_per_category}")
++    if distinct_base_tasks:
++        cmd.append("+MULTIRUN.distinct_base_tasks=true")
+     print("\n" + "=" * 72)
+     print(f"[batch] category={category!r}")
+     print(f"[batch] task_file={task_file}")
+@@ -117,13 +133,25 @@
+         "--suite",
+         type=str,
+         action="append",
+-        default=["libero_mix"],
++        default=None,
+         help="MULTIRUN.task_suite_names entry (repeatable). Default: libero_mix only.",
+     )
+     parser.add_argument(
+         "--include-libero-mix",
+         action="store_true",
+         help="Also append libero_mix when base suites are listed (usually off for mix-only).",
++    )
++    parser.add_argument(
++        "--max-tasks",
++        dest="max_tasks_per_category",
++        type=int,
++        default=None,
++        help="Keep the first N tasks per category; default = all tasks.",
++    )
++    parser.add_argument(
++        "--distinct-base-tasks",
++        action="store_true",
++        help="Select the first variant of each distinct base task (Background Textures only).",
+     )
+     parser.add_argument(
+         "--create-lists-only",
+@@ -147,6 +175,8 @@
+         help="Extra args forwarded to run_libero_manager.py (e.g. task=... model.endpoint=...).",
+     )
+     args = parser.parse_args()
++    if args.max_tasks_per_category is not None and args.max_tasks_per_category <= 0:
++        parser.error("--max-tasks must be a positive integer")
+     manager_args = _parse_extra_overrides(args.manager_args)
+ 
+     batch_output_dir = Path(os.path.expanduser(os.path.expandvars(args.output_dir))).resolve()
+@@ -156,7 +186,7 @@
+         else batch_output_dir / "category_task_lists"
+     )
+     categories = resolve_category_values(args.categories)
+-    task_suite_names = list(args.suite)
++    task_suite_names = list(args.suite or ["libero_mix"])
+ 
+     cwd = _KAIROS_WAM_BENCH_ROOT
+     print(f"kairos_wam bench root: {cwd}")
+@@ -170,6 +200,8 @@
+         task_suite_names=task_suite_names,
+         categories=categories,
+         include_libero_mix=bool(args.include_libero_mix),
++        max_tasks_per_category=args.max_tasks_per_category,
++        distinct_base_tasks=args.distinct_base_tasks,
+     )
+ 
+     if args.create_lists_only:
+@@ -195,6 +227,10 @@
+             manager_args=manager_args,
+             cwd=cwd,
+             create_only=False,
++            task_suite_names=task_suite_names,
++            include_libero_mix=bool(args.include_libero_mix),
++            max_tasks_per_category=args.max_tasks_per_category,
++            distinct_base_tasks=args.distinct_base_tasks,
+         )
+ 
+     if not args.skip_summarize:
+--- a/kairos/apis/kairos_embodied_api.py
++++ b/kairos/apis/kairos_embodied_api.py
+@@ -3,6 +3,7 @@
+ from __future__ import annotations
+ 
+ import copy
++from contextlib import nullcontext
+ import math
+ import random
+ from typing import Any, Mapping
+@@ -12,6 +13,7 @@
+ 
+ from kairos.apis.builder import DITS, KAIROS_PROCESSOR, PIPELINES_API
+ from kairos.modules.utils import load_state_dict, FLAGS_KAIROS_DEVICE_TYPE
++from kairos.modules.utils.checkpoint_utils import init_weights_on_device, load_model_from_safetensors
+ 
+ 
+ _VIDEO_CONDITIONS = ("t2v", "ti2v", "i2v", "null2v")
+@@ -316,6 +318,9 @@
+ 
+         dit_config = copy.deepcopy(pipeline_args.pop("dit_config", None))
+         load_dit_fn = pipeline_args.pop("load_dit_fn", None)
++        stream_dit_weights = pipeline_args.pop("stream_dit_weights", False)
++        if stream_dit_weights and self.exec_mode != "infer":
++            raise ValueError("stream_dit_weights is supported only for inference")
+         pipeline_args["parallel_mode"] = self.parallel_mode
+         # Training policy belongs to this wrapper, not the underlying pipeline.
+         training_arg_names = (
+@@ -337,7 +342,8 @@
+             print("Init KairosDiT model with config: ", dit_config)
+             dit_type = dit_config.pop("dit_type")
+             dit_cls = DITS.get(dit_type)
+-            dit = dit_cls(**dit_config)
++            with init_weights_on_device() if stream_dit_weights else nullcontext():
++                dit = dit_cls(**dit_config)
+             total_params = sum(p.numel() for p in dit.parameters()) / 1e9
+             print(f"Total parameters of DiT: {total_params:.3f} B")
+             if pretrained_dit:
+@@ -345,9 +351,18 @@
+                     raise NotImplementedError(
+                         f"unsupported load_dit_fn: {load_dit_fn}"
+                     )
+-                state_dict = load_state_dict(pretrained_dit)
+-                dit.load_state_dict(state_dict, strict=True)
+-            dit = dit.to(device=device, dtype=torch_dtype)
++                if stream_dit_weights:
++                    if not str(pretrained_dit).endswith(".safetensors"):
++                        raise ValueError("stream_dit_weights requires a safetensors checkpoint")
++                    dit = load_model_from_safetensors(dit, pretrained_dit, torch_dtype, device)
++                else:
++                    state_dict = load_state_dict(pretrained_dit)
++                    dit.load_state_dict(state_dict, strict=True)
++                    del state_dict
++            elif stream_dit_weights:
++                raise ValueError("stream_dit_weights requires pretrained_dit")
++            if not stream_dit_weights:
++                dit = dit.to(device=device, dtype=torch_dtype)
+             pipeline_args["dit"] = dit
+ 
+         pipeline_cls = KAIROS_PROCESSOR.get(pipeline_type)
+--- a/kairos/modules/utils/checkpoint_utils.py
++++ b/kairos/modules/utils/checkpoint_utils.py
+@@ -3,6 +3,7 @@
+ import torch
+ from safetensors import safe_open
+ from contextlib import contextmanager
++from pathlib import Path
+ 
+ @contextmanager
+ def init_weights_on_device(device = torch.device("meta"), include_buffers :bool = False):
+@@ -77,4 +78,42 @@
+         for i in state_dict:
+             if isinstance(state_dict[i], torch.Tensor):
+                 state_dict[i] = state_dict[i].to(torch_dtype)
+-    return state_dict
+\ No newline at end of file
++    return state_dict
++
++
++def load_model_from_safetensors(model, file_path, torch_dtype, device):
++    """Materialize meta parameters directly in their inference dtype/device."""
++    expected = model.state_dict()
++    with safe_open(str(file_path), framework="pt", device="cpu") as source:
++        if set(source.keys()) != set(expected):
++            raise ValueError("Streamed checkpoint keys do not match the model")
++        for name, tensor in expected.items():
++            if tuple(source.get_slice(name).get_shape()) != tuple(tensor.shape):
++                raise ValueError(f"Streamed checkpoint shape mismatch: {name}")
++        element_size = torch.empty((), dtype=torch_dtype).element_size()
++        required = sum(
++            tensor.numel() * (element_size if tensor.is_floating_point() else tensor.element_size())
++            for tensor in expected.values()
++        )
++        available = next(
++            int(line.split()[1]) * 1024
++            for line in Path("/proc/meminfo").read_text().splitlines()
++            if line.startswith("MemAvailable:")
++        )
++        if required + 4 * 1024**3 > available:
++            raise MemoryError("Streamed model would leave less than 4 GiB shared-host headroom")
++        weights = {}
++        for name in expected:
++            tensor = source.get_tensor(name)
++            weights[name] = tensor.to(
++                device=device,
++                dtype=torch_dtype if tensor.is_floating_point() else tensor.dtype,
++            )
++        model.load_state_dict(weights, strict=True, assign=True)
++    # Keep complex rotary caches complex, and materialize nonpersistent buffers.
++    model._apply(lambda tensor: tensor.to(
++        device=device, dtype=torch_dtype if tensor.is_floating_point() else tensor.dtype,
++    ))
++    if any(tensor.is_meta for tensor in (*model.parameters(), *model.buffers())):
++        raise ValueError("Streamed model still contains uninitialized meta tensors")
++    return model
+--- a/kairos/pipelines/kairos_embodied_wam_pipeline.py
++++ b/kairos/pipelines/kairos_embodied_wam_pipeline.py
+@@ -1,3 +1,4 @@
++import contextlib
+ import copy
+ import torch, warnings, glob, os, types
+ import numpy as np
+@@ -36,6 +37,10 @@
+ from kairos.modules.dits.mot_mask_utils import build_mot_attention_mask_info_dict_wrapper
+ 
+ 
++def _untimed(stage, step=None):
++    return contextlib.nullcontext()
++
++
+ @KAIROS_PROCESSOR.register_module()
+ class KairosEmbodiedWAMPipeline(BasePipeline):
+ 
+@@ -59,6 +64,7 @@
+         self.scheduler_action = FlowMatchScheduler(shift=self.action_shift, sigma_min=0.0, extra_one_step=True,
+                                             exponential_shift=False, exponential_shift_mu=None)
+         self.prompter =  None
++        self.text_encoder_device = None
+         self.text_encoder: WanTextEncoder = None
+         self.image_encoder: WanImageEncoder = None
+         self.dit: WanModel = None
+@@ -123,7 +129,10 @@
+         text_encoder_config=None,
+         vram_management_enabled = False,
+         parallel_mode = None,
++        text_encoder_device = None,
+     ):
++        if text_encoder_device is not None and vram_management_enabled:
++            raise ValueError("text_encoder_device cannot be combined with vram_management_enabled")
+         # ***********************************************************
+         # Initialize pipeline
+         text_encoder_config = copy.deepcopy(text_encoder_config or {})
+@@ -139,7 +148,9 @@
+         assert len(text_encoder_config) > 0, "text_encoder_config is empty"
+         # Load models
+         text_encoder_type = text_encoder_config.pop('type')
+-        text_encoder_device = "cpu" if vram_management_enabled else device
++        pipe.text_encoder_device = text_encoder_device
++        if text_encoder_device is None:
++            text_encoder_device = "cpu" if vram_management_enabled else device
+         if text_encoder_type == 'Qwen3_5_TextEncoder':
+             from kairos.modules.text_encoders import Qwen3_5_TextEncoder
+             text_encoder = Qwen3_5_TextEncoder(dtype=torch_dtype, device=text_encoder_device, **text_encoder_config)
+@@ -565,7 +576,9 @@
+         switch_DiT_boundary,
+         progress_bar_cmd,
+         solver_action=None,
++        stage_timer=None,
+     ):
++        timed = stage_timer or _untimed
+         self.load_models_to_device(self.in_iteration_models)
+         latents_action = inputs_shared['noise_action']
+ 
+@@ -575,57 +588,60 @@
+         # infer video-dit once || start
+ 
+         # pre video dit
+-        video_pre = mot_pre_video_dit(dit=self.dit.video_dit,
+-                        first_frame_latents=first_frame_latents,
+-                        latents=inputs_shared["latents"], 
+-                        context=inputs_posi["context"], 
+-                        context_mask=inputs_posi["context_mask"],
+-                        fuse_vae_embedding_in_latents=inputs_shared["fuse_vae_embedding_in_latents"]
+-                        )
++        with timed("dit.video.preprocess"):
++            video_pre = mot_pre_video_dit(dit=self.dit.video_dit,
++                            first_frame_latents=first_frame_latents,
++                            latents=inputs_shared["latents"],
++                            context=inputs_posi["context"],
++                            context_mask=inputs_posi["context_mask"],
++                            fuse_vae_embedding_in_latents=inputs_shared["fuse_vae_embedding_in_latents"]
++                            )
+ 
+         video_seq_len = int(video_pre["x"].shape[1])
+ 
+         assert video_seq_len == first_frame_latents.shape[2] * video_pre["tokens_per_frame"]
+ 
+-        attention_mask_d = build_mot_attention_mask_info_dict_wrapper(
+-            video_seq_len=video_seq_len,
+-            action_seq_len=latents_action.shape[1],
+-            video_tokens_per_frame=int(video_pre["tokens_per_frame"]),
+-            num_history_frames=first_frame_latents.shape[2],
+-            device=video_pre["x"].device,
+-            mask_types=['video_action_mixed', 'video_only', 'action_only', 'action_with_video_cache'],
+-            all_atten_history = self.dit.video_dit.all_atten_history,
+-            atten_modes = self.dit.video_dit.atten_modes,
+-            window_size=self.dit.video_dit.window_size,
+-            dilated_length=self.dit.video_dit.dilated_length,
+-            flex_block_size=self.dit.video_dit.flex_block_size,
+-            attn_method=self.dit.video_dit.attn_method,
+-            restrict_history_query_to_history=self.dit.video_dit.restrict_history_query_to_history,
+-        )
+-
+-        mot_kv_cache_out = mot_dit_blocks_forward(
+-            dit_d={
+-                "video": self.dit.video_dit,
+-            },
+-            attention_mask_d=attention_mask_d,
+-            embed_d={
+-                "video": video_pre['x'],
+-            },
+-            freqs_d={
+-                "video": video_pre['freqs'],
+-            },
+-            context_d={
+-                "video": {
+-                    "context": video_pre['context'],
+-                    "context_mask": video_pre['context_mask'],
++        with timed("attention_mask"):
++            attention_mask_d = build_mot_attention_mask_info_dict_wrapper(
++                video_seq_len=video_seq_len,
++                action_seq_len=latents_action.shape[1],
++                video_tokens_per_frame=int(video_pre["tokens_per_frame"]),
++                num_history_frames=first_frame_latents.shape[2],
++                device=video_pre["x"].device,
++                mask_types=['video_action_mixed', 'video_only', 'action_only', 'action_with_video_cache'],
++                all_atten_history = self.dit.video_dit.all_atten_history,
++                atten_modes = self.dit.video_dit.atten_modes,
++                window_size=self.dit.video_dit.window_size,
++                dilated_length=self.dit.video_dit.dilated_length,
++                flex_block_size=self.dit.video_dit.flex_block_size,
++                attn_method=self.dit.video_dit.attn_method,
++                restrict_history_query_to_history=self.dit.video_dit.restrict_history_query_to_history,
++            )
++
++        with timed("dit.video.cache"):
++            mot_kv_cache_out = mot_dit_blocks_forward(
++                dit_d={
++                    "video": self.dit.video_dit,
+                 },
+-            },
+-            t_mod_d={
+-                "video": video_pre['t_mod'],
+-            },
+-            video_seq_len=video_seq_len,
+-            return_kv_cache=True,
+-        )
++                attention_mask_d=attention_mask_d,
++                embed_d={
++                    "video": video_pre['x'],
++                },
++                freqs_d={
++                    "video": video_pre['freqs'],
++                },
++                context_d={
++                    "video": {
++                        "context": video_pre['context'],
++                        "context_mask": video_pre['context_mask'],
++                    },
++                },
++                t_mod_d={
++                    "video": video_pre['t_mod'],
++                },
++                video_seq_len=video_seq_len,
++                return_kv_cache=True,
++            )
+         video_kv_cache = mot_kv_cache_out['kv_cache']['video']
+ 
+         # infer video-dit once || end
+@@ -635,32 +651,34 @@
+         models = {name: getattr(self, name) for name in self.in_iteration_models}
+ 
+         for progress_id, timestep_action in enumerate(progress_bar_cmd(self.scheduler_action.timesteps)):
+-            # Switch DiT if necessary
+-            if timestep_action.item() < switch_DiT_boundary * self.scheduler.num_train_timesteps and self.dit2 is not None and not models["dit"] is self.dit2:
+-                self.load_models_to_device(self.in_iteration_models_2)
+-                models["dit"] = self.dit2
+-            # Timestep
+-            timestep_action = timestep_action.unsqueeze(0).to(dtype=self.torch_dtype, device=self.device)
+-
+-            
+-            pred_action_posi = mot_infer_pure_action_dit_once_with_video_cache(
+-                action_dit=self.dit.action_dit,
+-                latents_action=latents_action,
+-                timestep_action=timestep_action,
+-                context=inputs_posi['context'],
+-                context_mask=inputs_posi['context_mask'],
+-                attention_mask_d=attention_mask_d,
+-                video_kv_cache=video_kv_cache,
+-                video_seq_len=video_seq_len,
+-            )
+-            pred_action = pred_action_posi
+-            latents_action = self._solver_step(
+-                self.scheduler_action,
+-                solver_action,
+-                pred_action,
+-                progress_id,
+-                latents_action,
+-            )
++            with timed("denoising.step", step=progress_id):
++                # Switch DiT if necessary
++                if timestep_action.item() < switch_DiT_boundary * self.scheduler.num_train_timesteps and self.dit2 is not None and not models["dit"] is self.dit2:
++                    self.load_models_to_device(self.in_iteration_models_2)
++                    models["dit"] = self.dit2
++                # Timestep
++                timestep_action = timestep_action.unsqueeze(0).to(dtype=self.torch_dtype, device=self.device)
++
++                with timed("dit.action", step=progress_id):
++                    pred_action_posi = mot_infer_pure_action_dit_once_with_video_cache(
++                        action_dit=self.dit.action_dit,
++                        latents_action=latents_action,
++                        timestep_action=timestep_action,
++                        context=inputs_posi['context'],
++                        context_mask=inputs_posi['context_mask'],
++                        attention_mask_d=attention_mask_d,
++                        video_kv_cache=video_kv_cache,
++                        video_seq_len=video_seq_len,
++                    )
++                pred_action = pred_action_posi
++                with timed("scheduler.action", step=progress_id):
++                    latents_action = self._solver_step(
++                        self.scheduler_action,
++                        solver_action,
++                        pred_action,
++                        progress_id,
++                        latents_action,
++                    )
+ 
+         return {
+             "action": latents_action.detach(),
+@@ -735,7 +753,11 @@
+         parallel_mode=None,
+         # progress_bar
+         progress_bar_cmd=tqdm,
++        stage_timer=None,
+     ):
++        if stage_timer is not None and wam_infer_mode not in ("action", "action_ar"):
++            raise ValueError("Stage timing currently supports WAM action inference only")
++        timed = stage_timer or _untimed
+         env_steps = os.environ.get("QW_NUM_INFERENCE_STEPS", "").strip()
+         if env_steps:
+             try:
+@@ -780,6 +802,10 @@
+         )
+ 
+         batch_size = len(prompt) if isinstance(prompt, (list, tuple)) else 1 
++
++        if wam_infer_mode in ("action", "action_ar"):
++            # infer_action conditions only on the positive context; skip negative-side encoding.
++            cfg_scale = 1.0
+ 
+         # Inputs
+         inputs_posi = {
+@@ -818,7 +844,8 @@
+             inputs_shared["robot_action_horizon"] = robot_action_horizon
+ 
+         for unit in self.units:
+-            inputs_shared, inputs_posi, inputs_nega = self.unit_runner(unit, self, inputs_shared, inputs_posi, inputs_nega)
++            with timed(type(unit).__name__):
++                inputs_shared, inputs_posi, inputs_nega = self.unit_runner(unit, self, inputs_shared, inputs_posi, inputs_nega)
+         inputs_shared["latents"].to(self.device)
+ 
+         ar_mode_map = {
+@@ -840,6 +867,7 @@
+                 switch_DiT_boundary,
+                 progress_bar_cmd,
+                 solver_action=solver_action,
++                stage_timer=stage_timer,
+             )
+         elif wam_infer_mode == "video":
+             return self.infer_video(
+@@ -980,7 +1008,11 @@
+         if positive is not None and not positive:
+             input_image = None
+         pipe.load_models_to_device(self.onload_model_names)
+-        prompt_emb, attn_mask = pipe.prompter.encode_prompt(prompt, images=input_image, positive=positive, device=pipe.device)
++        encoder_device = pipe.text_encoder_device or pipe.device
++        prompt_emb, attn_mask = pipe.prompter.encode_prompt(prompt, images=input_image, positive=positive, device=encoder_device)
++        prompt_emb = prompt_emb.to(pipe.device)
++        if attn_mask is not None:
++            attn_mask = attn_mask.to(pipe.device)
+         """
+         NOTE: now we move this part outside in train.py, in order to switch it with other conditions
+         if self.p_uncond > 0:
