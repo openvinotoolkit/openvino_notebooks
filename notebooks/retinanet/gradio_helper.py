@@ -57,16 +57,27 @@ def _extract_video_path(video_input: Optional[str | dict]) -> Optional[str]:
     return str(video_input)
 
 
-def make_demo(model_path: Path, default_device: str = "AUTO", data_dir: Path = Path("data")) -> gr.Blocks:
+def make_demo(
+    model_path: Path,
+    default_device: str = "AUTO",
+    data_dir: Path = Path("data"),
+    npu_model_path: Optional[Path] = None,
+) -> gr.Blocks:
     """
-    Build a Gradio Blocks application for RetinaNet image and video object detection on CPU and GPU.
+    Build a Gradio Blocks application for RetinaNet image and video object detection on CPU, GPU, and NPU.
 
-    :param model_path: Path to the OpenVINO RetinaNet ``.xml`` IR file.
+    :param model_path: Path to the OpenVINO RetinaNet ``.xml`` IR file (used for CPU/GPU/AUTO).
     :param default_device: Initially selected OpenVINO device name.
     :param data_dir: Directory used to store downloaded sample media.
+    :param npu_model_path: Optional NPU-compatible ``.xml`` IR path; auto-detected as ``<stem>_npu.xml`` if present.
     :return: Configured :class:`gradio.Blocks` app.
     """
     model_path = Path(model_path)
+    if npu_model_path is None:
+        candidate_npu = model_path.with_name(f"{model_path.stem}_npu{model_path.suffix}")
+        npu_model_path = candidate_npu if candidate_npu.exists() else model_path
+    else:
+        npu_model_path = Path(npu_model_path)
     data_dir = Path(data_dir)
     image_examples, video_examples = _download_examples(data_dir=data_dir)
 
@@ -79,7 +90,8 @@ def make_demo(model_path: Path, default_device: str = "AUTO", data_dir: Path = P
 
     def get_detector(device_name: str) -> RetinaNetDetector:
         if device_name not in detectors:
-            detector = RetinaNetDetector(model_path=model_path, device=device_name)
+            selected_model = npu_model_path if "NPU" in device_name.upper() else model_path
+            detector = RetinaNetDetector(model_path=selected_model, device=device_name)
             detector.warmup()
             detectors[device_name] = detector
         return detectors[device_name]
