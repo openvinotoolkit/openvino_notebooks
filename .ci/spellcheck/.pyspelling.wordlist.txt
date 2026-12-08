@@ -1097,6 +1097,7 @@ Schuster
 sCM
 sd
 SDEdit
+SDPA
 SDXL
 sdxl
 SDK
