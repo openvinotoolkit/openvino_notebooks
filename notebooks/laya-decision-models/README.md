@@ -15,7 +15,7 @@ In this tutorial, we will:
 2. Download the Laya checkpoint from the Hugging Face Hub
 3. Convert the model to OpenVINO IR with `optimum-intel`, choosing between fp16, int8 and int4 weight compression
 4. Run an email-triage example with the official `system_one` API on CPU or Intel GPU and measure inference latency
-5. Cut latency on Intel GPU with static-shape buckets, a fused-SDPA attention mask and a split QKV projection, without changing decisions
+5. Cut latency on Intel GPU with static-shape buckets and a split QKV projection, without changing decisions
 6. Triage custom emails interactively
 
 The notebook installs `optimum-intel` from the [fork branch](https://github.com/xiangfuxwang/optimum-intel-dev/tree/laya) that adds Laya export and inference support, until it is upstreamed.
