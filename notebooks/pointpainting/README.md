@@ -14,7 +14,7 @@ The tutorial consists of the following steps:
 
 - Download a sample video with pedestrians, cyclists and cars and split it into calibration and validation frames.
 - Load the [DeepLabV3](https://docs.pytorch.org/vision/stable/models/deeplabv3.html) model from torchvision (ResNet-101 backbone by default,
-  MobileNetV3-Large as a faster option).
+  MobileNetV3-Large as a faster option), with the same preprocessing as PointPainting (native frame resolution, ImageNet normalization).
 - Convert the model to OpenVINO IR with FP16 weights.
 - Compute and visualize PointPainting class scores.
 - Quantize the model to INT8 with [NNCF](https://github.com/openvinotoolkit/nncf) post-training quantization.
@@ -31,7 +31,7 @@ LiDAR projection and the 3D detector are not part of this notebook.
 - The PointPainting class reassignment follows `Painter.get_score` from the
   [PointPainting repository](https://github.com/Song-Jingyu/PointPainting) (MIT License).
 
-<img src="https://github.com/user-attachments/assets/7110b151-f3f8-4d6e-ae5a-1d75e09b3602" width=800>
+<img src="https://github.com/user-attachments/assets/7110b151-f3f8-4d6e-ae5a-1d75e09b3602" width=800 alt="Parking-lot frame with PointPainting class overlay for PyTorch, OpenVINO FP16 and INT8">
 
 ## Installation Instructions
 
