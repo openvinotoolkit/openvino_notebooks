@@ -62,19 +62,21 @@ def build_native(args):
     if not torch.xpu.is_available():
         raise RuntimeError("The native reference requires an available Intel XPU")
     _ensure_dist_init()
-    config = Config.fromfile(str(args.repo_dir / "benchmarks/libero_plus/configs/libero_wam_infer_config_xpu.py"),
-                             lazy_import=False)
+    config = Config.fromfile(str(args.repo_dir / "benchmarks/libero_plus/configs/libero_wam_infer_config_xpu.py"), lazy_import=False)
     cfg = dict(config.pipeline)
     if cfg.pop("type") != "KairosEmbodiedAPI":
         raise ValueError("Expected KairosEmbodiedAPI")
     cfg["pretrained_dit"] = str(args.checkpoint)
     cfg["pipeline_args"].update(
-        stream_dit_weights=True, vram_management_enabled=False,
+        stream_dit_weights=True,
+        vram_management_enabled=False,
         text_encoder_device=args.qwen_device,
         vae_path=str(args.model_dir / "Wan2.1-T2V-14B/Wan2.1_VAE.pth"),
     )
     return KairosEmbodiedAPI(
-        config=cfg, torch_dtype=getattr(torch, args.native_dtype), device=args.device,
+        config=cfg,
+        torch_dtype=getattr(torch, args.native_dtype),
+        device=args.device,
     ).eval()
 
 
@@ -101,6 +103,7 @@ def build_openvino(args, timer, captures, lifetime):
                         context.__exit__(None, None, None)
 
             with acquire() as original:
+
                 def infer(inputs):
                     if name not in captures and args.capture_components:
                         directory = args.output_dir / "inputs" / name
@@ -117,10 +120,13 @@ def build_openvino(args, timer, captures, lifetime):
                     if args.capture_components and name == "video_prefill" and not cache_path.exists():
                         np.savez(cache_path, **result)
                     return result
+
                 yield infer
 
     pipeline = TimedPipeline(
-        args.ir_dir, device=args.device, qwen_device=args.qwen_device,
+        args.ir_dir,
+        device=args.device,
+        qwen_device=args.qwen_device,
         qwen_text_only=True,
     )
     pipeline.resident = {}
@@ -133,20 +139,22 @@ def benchmark_components(args, captures):
     results = {}
     manifest = json.loads((args.ir_dir / "io_manifest.json").read_text())
     for name in captures:
-        inputs = {
-            path.stem: np.load(path, allow_pickle=False)
-            for path in (args.output_dir / "inputs" / name).glob("*.npy")
-        }
+        inputs = {path.stem: np.load(path, allow_pickle=False) for path in (args.output_dir / "inputs" / name).glob("*.npy")}
         core = ov.Core()
         model = core.read_model(args.ir_dir / f"{name}.xml")
         ports = manifest["components"][name]["inputs"]
-        model.reshape({port: list(inputs[entry["name"]].shape)
-                       for port, entry in zip(model.inputs, ports)})
+        model.reshape({port: list(inputs[entry["name"]].shape) for port, entry in zip(model.inputs, ports)})
         started = time.perf_counter()
-        compiled = core.compile_model(model, args.device, {
-            "PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1",
-            "INFERENCE_PRECISION_HINT": "f16", "PERF_COUNT": args.profile,
-        })
+        compiled = core.compile_model(
+            model,
+            args.device,
+            {
+                "PERFORMANCE_HINT": "LATENCY",
+                "NUM_STREAMS": "1",
+                "INFERENCE_PRECISION_HINT": "f16" if args.device.startswith("GPU") else "f32",
+                "PERF_COUNT": args.profile,
+            },
+        )
         compile_ms = (time.perf_counter() - started) * 1000
         request = compiled.create_infer_request()
         for port, entry in zip(compiled.inputs, ports):
@@ -165,10 +173,16 @@ def benchmark_components(args, captures):
             samples.append((time.perf_counter() - started) * 1000)
         record = {"compile_ms": compile_ms, **statistics(samples)}
         if args.profile:
-            record["profile"] = [{
-                "name": item.node_name, "type": item.node_type, "exec_type": item.exec_type,
-                "status": str(item.status), "real_ms": item.real_time.total_seconds() * 1000,
-            } for item in request.profiling_info]
+            record["profile"] = [
+                {
+                    "name": item.node_name,
+                    "type": item.node_type,
+                    "exec_type": item.exec_type,
+                    "status": str(item.status),
+                    "real_ms": item.real_time.total_seconds() * 1000,
+                }
+                for item in request.profiling_info
+            ]
         results[name] = record
         del request, compiled, model, core, inputs
         gc.collect()
@@ -195,15 +209,23 @@ def benchmark(args):
     captures = {}
     with ExitStack() as lifetime:
         started = time.perf_counter()
-        pipeline = (build_native(args) if args.backend == "pytorch"
-                    else build_openvino(args, timer, captures, lifetime))
+        pipeline = build_native(args) if args.backend == "pytorch" else build_openvino(args, timer, captures, lifetime)
         timer.synchronize()
         load_ms = (time.perf_counter() - started) * 1000
         call = dict(
-            robot_state=torch.from_numpy(state), robot_state_mask=torch.ones((1, 8), dtype=torch.bool),
-            robot_action_horizon=32, input_image=image, prompt=args.prompt,
-            seed=args.seed, tiled=True, height=224, width=448, num_frames=1,
-            num_inference_steps=10, cfg_scale=1, wam_infer_mode="action",
+            robot_state=torch.from_numpy(state),
+            robot_state_mask=torch.ones((1, 8), dtype=torch.bool),
+            robot_action_horizon=32,
+            input_image=image,
+            prompt=args.prompt,
+            seed=args.seed,
+            tiled=True,
+            height=224,
+            width=448,
+            num_frames=1,
+            num_inference_steps=10,
+            cfg_scale=1,
+            wam_infer_mode="action",
         )
         if args.backend == "pytorch":
             call.update(stage_timer=timer, progress_bar_cmd=lambda values: values)
@@ -220,38 +242,51 @@ def benchmark(args):
             if first_ms is None:
                 first_ms = elapsed_ms
             if iteration >= args.warmup:
-                samples.append({
-                    "pipeline_ms": elapsed_ms,
-                    "stages_ms": {key: values[:] for key, values in timer.samples.items()},
-                })
+                samples.append(
+                    {
+                        "pipeline_ms": elapsed_ms,
+                        "stages_ms": {key: values[:] for key, values in timer.samples.items()},
+                    }
+                )
             print(f"{args.backend} call {iteration + 1}: {elapsed_ms:.2f} ms", flush=True)
         np.save(args.output_dir / "normalized_actions.npy", actions, allow_pickle=False)
         del pipeline
     gc.collect()
-    if args.backend == "pytorch":
+    if args.backend == "pytorch" and args.device.startswith("xpu"):
         torch.xpu.empty_cache()
     stages = defaultdict(list)
     for sample in samples:
         for key, values in sample["stages_ms"].items():
             stages[key].append(sum(values))
     report = {
-        "backend": args.backend, "device": args.device, "qwen_device": args.qwen_device,
+        "backend": args.backend,
+        "device": args.device,
+        "qwen_device": args.qwen_device,
         "native_dtype": args.native_dtype if args.backend == "pytorch" else None,
-        "ov_version": None, "fusion": os.environ.get("OV_GPU_ENABLE_CHUNKED_GDN_FUSION", "NO"),
+        "ov_version": None,
+        "fusion": os.environ.get("OV_GPU_ENABLE_CHUNKED_GDN_FUSION", "NO"),
         "lifetime": args.lifetime if args.backend == "openvino" else "native resident",
-        "seed": args.seed, "prompt": args.prompt, "image": str(args.image), "state": str(args.state),
-        "denoising_steps": 10, "actions_shape": list(actions.shape),
-        "load_ms": load_ms, "first_pipeline_ms": first_ms, "warmup_calls": args.warmup,
+        "seed": args.seed,
+        "prompt": args.prompt,
+        "image": str(args.image),
+        "state": str(args.state),
+        "denoising_steps": 10,
+        "actions_shape": list(actions.shape),
+        "load_ms": load_ms,
+        "first_pipeline_ms": first_ms,
+        "warmup_calls": args.warmup,
         "pipeline": statistics([sample["pipeline_ms"] for sample in samples]),
         "stages_per_cycle": {key: statistics(values) for key, values in stages.items()},
-        "samples": samples, "captured_inputs": captures,
+        "samples": samples,
+        "captured_inputs": captures,
         "timing_scope": "Image decoding/state loading and model construction excluded; tokenization, "
-                        "conditioning, ten denoising forwards, host scheduler, and transfers included. "
-                        "Staged OV also includes per-cycle graph compilation/release. Component capture "
-                        "writes are in warmup only. Native nested stages must not be summed.",
+        "conditioning, ten denoising forwards, host scheduler, and transfers included. "
+        "Staged OV also includes per-cycle graph compilation/release. Component capture "
+        "writes are in warmup only. Native nested stages must not be summed.",
     }
     if args.backend == "openvino":
         import openvino as ov
+
         report["ov_version"] = ov.get_version()
     # Persist pipeline measurements before optional component benchmarking can fail.
     path = args.output_dir / "timings.json"
@@ -272,9 +307,13 @@ def array_metrics(left, right, min_cosine, max_relative_l2):
         raise ValueError("Cosine comparison requires nonzero reference and candidate")
     cosine = float(np.dot(left, right) / (norm_left * norm_right))
     relative_l2 = float(np.linalg.norm(right - left) / norm_left)
-    return {"cosine": cosine, "relative_l2": relative_l2,
-            "passed": cosine >= min_cosine and relative_l2 <= max_relative_l2,
-            "min_cosine": min_cosine, "max_relative_l2": max_relative_l2}
+    return {
+        "cosine": cosine,
+        "relative_l2": relative_l2,
+        "passed": cosine >= min_cosine and relative_l2 <= max_relative_l2,
+        "min_cosine": min_cosine,
+        "max_relative_l2": max_relative_l2,
+    }
 
 
 def compare(reference, candidate, min_cosine, max_relative_l2, caches=False):
@@ -311,27 +350,40 @@ def summarize(root):
     if not completed:
         raise ValueError(f"No completed episodes under {root}")
     successes = sum(record["successes"] for record in records)
-    print(json.dumps({
-        "successes": successes, "completed": completed, "success_rate": successes / completed,
-        "task_result_files": len(records), "records": records,
-        "note": "Summed executions; overlapping task/trial runs are not independent coverage.",
-    }, indent=2))
+    print(
+        json.dumps(
+            {
+                "successes": successes,
+                "completed": completed,
+                "success_rate": successes / completed,
+                "task_result_files": len(records),
+                "records": records,
+                "note": "Summed executions; overlapping task/trial runs are not independent coverage.",
+            },
+            indent=2,
+        )
+    )
 
 
 def snapshot(args):
     repo = args.repo_dir.resolve()
     benchmark = repo / "benchmarks/libero_plus/kairos_wam"
     sys.path[:0] = [
-        str(repo), str(benchmark), str(benchmark / "src"),
+        str(repo),
+        str(benchmark),
+        str(benchmark / "src"),
         str(benchmark / "experiments/libero"),
     ]
     from experiments.libero.eval_libero_single import (
-        DEFAULT_PROMPT, _center_crop_resize, _extract_sim_state,
+        DEFAULT_PROMPT,
+        _center_crop_resize,
+        _extract_sim_state,
     )
     from experiments.libero.libero_plus_eval_utils import get_task_suite
     from experiments.libero.libero_utils import get_libero_env, get_libero_image
     from kairoswam.datasets.lerobot.utils.normalizer import (
-        SingleFieldLinearNormalizer, load_dataset_stats_from_json,
+        SingleFieldLinearNormalizer,
+        load_dataset_stats_from_json,
     )
 
     if args.output_dir.exists():
@@ -346,19 +398,17 @@ def snapshot(args):
         for _ in range(30):
             obs, _, _, _ = env.step([0, 0, 0, 0, 0, 0, -1])
         images = get_libero_image(obs)
-        paired = np.concatenate([
-            _center_crop_resize(images[key], width=224, height=224)
-            for key in ("image", "wrist_image")
-        ], axis=1)
+        paired = np.concatenate([_center_crop_resize(images[key], width=224, height=224) for key in ("image", "wrist_image")], axis=1)
         state = _extract_sim_state(obs).reshape(1, 8)
     finally:
         env.close()
     fields = load_dataset_stats_from_json(
         str(repo / "benchmarks/libero_plus/libero_plus_dataset_stats.json"),
-    )["state"]["default"]
+    )[
+        "state"
+    ]["default"]
     normalizer = SingleFieldLinearNormalizer(
-        {key.removeprefix("global_"): value.clone().float()
-         for key, value in fields.items() if key.startswith("global_")},
+        {key.removeprefix("global_"): value.clone().float() for key, value in fields.items() if key.startswith("global_")},
         mode="min/max",
     )
     normalized = normalizer.forward(torch.from_numpy(state)).numpy()
@@ -369,8 +419,12 @@ def snapshot(args):
     np.save(args.output_dir / "state_normalized.npy", normalized, allow_pickle=False)
     np.save(args.output_dir / "state_raw.npy", state, allow_pickle=False)
     metadata = {
-        "suite": args.suite, "task_id": args.task_id, "initial_state": 0, "seed": args.seed,
-        "settling_steps": 30, "prompt": DEFAULT_PROMPT.format(task=description),
+        "suite": args.suite,
+        "task_id": args.task_id,
+        "initial_state": 0,
+        "seed": args.seed,
+        "settling_steps": 30,
+        "prompt": DEFAULT_PROMPT.format(task=description),
         "note": "Real simulator reset observation; no policy rollout or success claim.",
     }
     (args.output_dir / "observation.json").write_text(json.dumps(metadata, indent=2) + "\n")
@@ -427,8 +481,7 @@ def main():
         if args.backend == "openvino" and args.ir_dir is None:
             parser.error("--ir-dir is required for OpenVINO")
         if args.checkpoint is None:
-            args.checkpoint = (args.model_dir / "Kairos-model/kairos-agi/kairos-4B-robot-LIBERO-plus"
-                               / "kairos-4B-robot-LIBERO-plus.safetensors")
+            args.checkpoint = args.model_dir / "Kairos-model/kairos-agi/kairos-4B-robot-LIBERO-plus" / "kairos-4B-robot-LIBERO-plus.safetensors"
         sys.path[:0] = [str(args.repo_dir), str(args.repo_dir / "benchmarks/common")]
         os.environ["KAIROS_MODEL_DIR"] = str(args.model_dir)
         os.environ["QW_DROP_IMG_IN_VLM"] = "1"

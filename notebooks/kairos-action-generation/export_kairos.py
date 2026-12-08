@@ -1,8 +1,9 @@
 """Export KAIROS action components to OpenVINO IR.
 
 The export adapters are consolidated here from the KAIROS action export work.
-Native KAIROS model implementations remain in the separately cloned Apache-2.0
-intel-sandbox/kairos-xpu repository; no simulator framework is bundled.
+Native model implementations remain in the separately cloned Apache-2.0
+DAXIAORobotics/kairos repository at the pinned PR #63 revision.
+See licensing/third-party-programs.txt for attribution; no simulator framework is bundled.
 """
 
 import argparse
@@ -20,6 +21,7 @@ from mmengine.config import Config
 from PIL import Image
 from safetensors.torch import load_file
 
+
 @torch.jit.script
 def gated_delta_recurrence(
     q: torch.Tensor,
@@ -35,7 +37,8 @@ def gated_delta_recurrence(
     k = k * torch.rsqrt(k.square().sum(-1, keepdim=True) + 1e-6)
     state = torch.zeros(
         (q.shape[0], q.shape[2], q.shape[3], v.shape[3]),
-        dtype=torch.float32, device=q.device,
+        dtype=torch.float32,
+        device=q.device,
     )
     output = torch.zeros_like(v)
     for i in range(q.shape[1]):
@@ -55,8 +58,18 @@ class ExportGatedDeltaNet(nn.Module):
         if not layer.use_short_conv or not layer.use_gate or layer.num_v_heads != layer.num_heads:
             raise ValueError("This adapter requires the LIBERO gated, short-conv, equal-head configuration")
         for name in (
-            "q_proj", "k_proj", "v_proj", "a_proj", "b_proj", "g_proj", "o_proj",
-            "q_conv1d", "k_conv1d", "v_conv1d", "A_log", "dt_bias",
+            "q_proj",
+            "k_proj",
+            "v_proj",
+            "a_proj",
+            "b_proj",
+            "g_proj",
+            "o_proj",
+            "q_conv1d",
+            "k_conv1d",
+            "v_conv1d",
+            "A_log",
+            "dt_bias",
         ):
             setattr(self, name, getattr(layer, name))
         self.norm_weight = layer.o_norm.weight
@@ -102,7 +115,8 @@ class ExportSelfAttention(nn.Module):
         pairs = x.reshape(x.shape[0], x.shape[1], self.num_heads, -1, 2)
         real, imag = pairs[..., 0], pairs[..., 1]
         return torch.stack(
-            (real * self.cos - imag * self.sin, real * self.sin + imag * self.cos), -1,
+            (real * self.cos - imag * self.sin, real * self.sin + imag * self.cos),
+            -1,
         ).flatten(2)
 
     def get_atten_qkv(self, x, f, freqs, L):
@@ -111,11 +125,14 @@ class ExportSelfAttention(nn.Module):
 
 def video_frequencies(dit, height, width, latent_frames=1):
     f, h, w = latent_frames, height // 16, width // 16
-    return torch.cat([
-        dit.freqs[0][:f].view(f, 1, 1, -1).expand(f, h, w, -1),
-        dit.freqs[1][:h].view(1, h, 1, -1).expand(f, h, w, -1),
-        dit.freqs[2][:w].view(1, 1, w, -1).expand(f, h, w, -1),
-    ], -1).reshape(f * h * w, 1, -1)
+    return torch.cat(
+        [
+            dit.freqs[0][:f].view(f, 1, 1, -1).expand(f, h, w, -1),
+            dit.freqs[1][:h].view(1, h, 1, -1).expand(f, h, w, -1),
+            dit.freqs[2][:w].view(1, 1, w, -1).expand(f, h, w, -1),
+        ],
+        -1,
+    ).reshape(f * h * w, 1, -1)
 
 
 def adapt_dit(dit, height, width, horizon, latent_frames=1):
@@ -190,7 +207,8 @@ class ImageEncoder(nn.Module):
                 bottom, right = min(top + 240, height), min(left + 416, width)
                 shape = (1, 16, 1, (bottom - top) // 8, (right - left) // 8)
                 mask = vae.build_mask(
-                    torch.empty(shape), (top == 0, bottom == height, left == 0, right == width),
+                    torch.empty(shape),
+                    (top == 0, bottom == height, left == 0, right == width),
                     border_width=(15, 26),
                 )
                 padding = (left // 8, (width - right) // 8, top // 8, (height - bottom) // 8)
@@ -225,9 +243,13 @@ class QwenVision(nn.Module):
         self.register_buffer("window_index", window_index)
         self.register_buffer("reverse_index", window_index.argsort())
         self.register_buffer("window_lengths", torch.tensor(window_lengths, dtype=torch.int32).unique_consecutive())
-        self.register_buffer("full_lengths", F.pad(
-            torch.repeat_interleave(grid[:, 1] * grid[:, 2], grid[:, 0]).cumsum(0).to(torch.int32), (1, 0),
-        ))
+        self.register_buffer(
+            "full_lengths",
+            F.pad(
+                torch.repeat_interleave(grid[:, 1] * grid[:, 2], grid[:, 0]).cumsum(0).to(torch.int32),
+                (1, 0),
+            ),
+        )
 
     def forward(self, pixel_values):
         x = self.visual.patch_embed(pixel_values)
@@ -295,8 +317,14 @@ class ActionStep(nn.Module):
                 cache.append({"k": cache_tensors[index], "v": cache_tensors[index + 1]})
                 index += 2
         return mot_infer_pure_action_dit_once_with_video_cache(
-            self.dit, actions, timestep, context, context_mask,
-            action_masks(), cache, self.video_seq_len,
+            self.dit,
+            actions,
+            timestep,
+            context,
+            context_mask,
+            action_masks(),
+            cache,
+            self.video_seq_len,
         )
 
 
@@ -329,7 +357,8 @@ def save(name, module, inputs, input_names, output_names, output_dir, shapes=Non
         if len(inputs) != len(input_names) or len(outputs) != len(output_names):
             raise ValueError(f"{name}: input/output count mismatch")
         ir = ov.convert_model(
-            module, example_input=inputs,
+            module,
+            example_input=inputs,
             input=[ov.PartialShape(shape) for shape in shapes] if shapes is not None else None,
         )
     for port, port_name in zip(ir.inputs, input_names, strict=True):
@@ -350,7 +379,8 @@ def export_qwen(args, manifest):
     from kairos.modules.text_encoders import QwenVLTextEncoder
 
     prompter = QwenVLTextEncoder(
-        dtype=torch.float32, device="cpu",
+        dtype=torch.float32,
+        device="cpu",
         from_pretrained=str(args.model_dir / "Qwen/Qwen2.5-VL-7B-Instruct"),
     ).eval()
     model = prompter.text_encoder.model
@@ -364,20 +394,33 @@ def export_qwen(args, manifest):
         messages.insert(0, {"role": "system", "content": prompter.system_prompt})
     text = prompter.processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
     data = prompter.processor(
-        text=[text], images=None if args.drop_image else [image],
-        return_tensors="pt", padding=True, truncation=True, max_length=1024,
+        text=[text],
+        images=None if args.drop_image else [image],
+        return_tensors="pt",
+        padding=True,
+        truncation=True,
+        max_length=1024,
         images_kwargs={"max_pixels": 448 * 448, "do_resize": True},
     )
     grid = data.get("image_grid_thw")
     if grid is not None:
         manifest["components"]["qwen_vision"], _ = save(
-            "qwen_vision", QwenVision(model.visual, grid),
-            (data["pixel_values"].float(),), ["pixel_values"], ["image_embeds"], args.output_dir,
+            "qwen_vision",
+            QwenVision(model.visual, grid),
+            (data["pixel_values"].float(),),
+            ["pixel_values"],
+            ["image_embeds"],
+            args.output_dir,
         )
     ids = data["input_ids"]
     manifest["components"]["qwen_embedding"], _ = save(
-        "qwen_embedding", model.language_model.embed_tokens, (ids,),
-        ["input_ids"], ["inputs_embeds"], args.output_dir, [[1, -1]],
+        "qwen_embedding",
+        model.language_model.embed_tokens,
+        (ids,),
+        ["input_ids"],
+        ["inputs_embeds"],
+        args.output_dir,
+        [[1, -1]],
     )
     with torch.inference_mode():
         embeds = model.language_model.embed_tokens(ids)
@@ -385,25 +428,34 @@ def export_qwen(args, manifest):
             vision = model.visual(data["pixel_values"].float(), grid_thw=grid).pooler_output
             embeds[ids == model.config.image_token_id] = vision
         positions, _ = model.get_rope_index(
-            ids, image_grid_thw=grid, attention_mask=data["attention_mask"],
+            ids,
+            image_grid_thw=grid,
+            attention_mask=data["attention_mask"],
         )
         length = ids.shape[1]
         causal = torch.zeros(1, 1, length, length).masked_fill(
-            ~torch.ones(length, length, dtype=torch.bool).tril(), torch.finfo(torch.float32).min,
+            ~torch.ones(length, length, dtype=torch.bool).tril(),
+            torch.finfo(torch.float32).min,
         )
     manifest["components"]["qwen_language"], _ = save(
-        "qwen_language", QwenLanguage(model.language_model), (embeds, causal, positions),
-        ["inputs_embeds", "causal_mask", "position_ids"], ["hidden_states"], args.output_dir,
+        "qwen_language",
+        QwenLanguage(model.language_model),
+        (embeds, causal, positions),
+        ["inputs_embeds", "causal_mask", "position_ids"],
+        ["hidden_states"],
+        args.output_dir,
         [[1, -1, 3584], [1, 1, -1, -1], [3, 1, -1]],
     )
     prompter.processor.save_pretrained(args.output_dir / "processor")
     model.config.save_pretrained(args.output_dir / "processor")
-    manifest["qwen"].update({
-        "image_grid_thw": grid.tolist() if grid is not None else None,
-        "prompt_start_index": prompter.prompt_template_encode_start_idx,
-        "image_token_id": model.config.image_token_id,
-        "system_prompt": prompter.system_prompt,
-    })
+    manifest["qwen"].update(
+        {
+            "image_grid_thw": grid.tolist() if grid is not None else None,
+            "prompt_start_index": prompter.prompt_template_encode_start_idx,
+            "image_token_id": model.config.image_token_id,
+            "system_prompt": prompter.system_prompt,
+        }
+    )
 
 
 def export_vae(args, manifest):
@@ -414,8 +466,12 @@ def export_vae(args, manifest):
     vae.load_state_dict(vae.state_dict_converter().from_civitai(state), strict=True)
     image = torch.zeros(1, 3, 1, 224, 448)
     manifest["components"]["vae_encoder"], _ = save(
-        "vae_encoder", ImageEncoder(vae, 224, 448), (image,),
-        ["image"], ["latents"], args.output_dir,
+        "vae_encoder",
+        ImageEncoder(vae, 224, 448),
+        (image,),
+        ["image"],
+        ["latents"],
+        args.output_dir,
     )
 
 
@@ -444,27 +500,33 @@ def export_dit(args, manifest):
     layers = cache_layers(dit.video_dit)
     names = cache_names(layers)
     manifest["components"]["video_prefill"], cached = save(
-        "video_prefill", video, (latents, context, context_mask),
-        ["latents", "context", "context_mask"], names, args.output_dir,
+        "video_prefill",
+        video,
+        (latents, context, context_mask),
+        ["latents", "context", "context_mask"],
+        names,
+        args.output_dir,
         [[1, 16, 1, 28, 56], [1, -1, 3584], [1, -1]],
     )
-    manifest["cache_order"] = [
-        {"index": i, "video_layer": layer, "key": names[2 * i], "value": names[2 * i + 1]}
-        for i, layer in enumerate(layers)
-    ]
+    manifest["cache_order"] = [{"index": i, "video_layer": layer, "key": names[2 * i], "value": names[2 * i + 1]} for i, layer in enumerate(layers)]
     manifest["components"]["proprio_encoder"], _ = save(
-        "proprio_encoder", NormalizedProprio(dit.action_dit.proprio_encoder),
+        "proprio_encoder",
+        NormalizedProprio(dit.action_dit.proprio_encoder),
         (torch.zeros(1, 8), torch.ones(1, 8, dtype=torch.bool)),
-        ["state", "state_mask"], ["proprio_token", "proprio_mask"], args.output_dir,
+        ["state", "state_mask"],
+        ["proprio_token", "proprio_mask"],
+        args.output_dir,
         [[1, 8], [1, 8]],
     )
     actions = torch.zeros(1, 32, dit.action_dit.action_dim)
     step = ActionStep(dit.action_dit, dit.video_dit, latents.shape[3] * latents.shape[4] // 4)
     manifest["components"]["action_step"], _ = save(
-        "action_step", step,
+        "action_step",
+        step,
         (actions, torch.tensor([500.0]), context, context_mask, *cached),
         ["noisy_actions", "timestep", "context", "context_mask", *names],
-        ["prediction"], args.output_dir,
+        ["prediction"],
+        args.output_dir,
         [[1, 32, 7], [1], [1, -1, 3584], [1, -1], *[list(t.shape) for t in cached]],
     )
 
@@ -472,7 +534,7 @@ def export_dit(args, manifest):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     root = Path(__file__).resolve().parent
-    parser.add_argument("--repo-dir", type=Path, default=root / "deps/kairos-xpu")
+    parser.add_argument("--repo-dir", type=Path, default=root / "deps/kairos")
     parser.add_argument("--model-dir", type=Path, default=root / "models")
     parser.add_argument("--checkpoint", type=Path)
     parser.add_argument("--config", type=Path)
@@ -486,11 +548,12 @@ def main():
         parser.error(f"Missing KAIROS checkout: {args.repo_dir}; run the notebook setup cell")
     sys.path.insert(0, str(args.repo_dir))
     args.model_dir = args.model_dir.expanduser().resolve()
-    args.checkpoint = (args.checkpoint or args.model_dir / (
-        "Kairos-model/kairos-agi/kairos-4B-robot-LIBERO-plus/kairos-4B-robot-LIBERO-plus.safetensors"
-    )).expanduser().resolve()
-    args.config = (args.config or args.repo_dir /
-        "benchmarks/libero_plus/configs/libero_wam_infer_config_xpu.py").expanduser().resolve()
+    args.checkpoint = (
+        (args.checkpoint or args.model_dir / ("Kairos-model/kairos-agi/kairos-4B-robot-LIBERO-plus/kairos-4B-robot-LIBERO-plus.safetensors"))
+        .expanduser()
+        .resolve()
+    )
+    args.config = (args.config or args.repo_dir / "benchmarks/libero_plus/configs/libero_wam_infer_config_xpu.py").expanduser().resolve()
     args.output_dir = args.output_dir.expanduser().resolve()
     if args.threads < 1:
         parser.error("--threads must be positive")
@@ -500,13 +563,21 @@ def main():
     video = cfg.pipeline.pipeline_args.dit_config.video_dit
     action = cfg.pipeline.pipeline_args.dit_config.action_dit
     if (video.in_dim, video.dim, video.text_dim, action.in_dim, action.out_dim, action.text_dim) != (
-        16, 2560, 3584, 7, 7, 3584,
+        16,
+        2560,
+        3584,
+        7,
+        7,
+        3584,
     ):
         parser.error("Configuration does not match the fixed LIBERO-plus action interface")
     if (
-        video.num_heads != 20 or video.num_layers != 32 or action.num_layers != 32
+        video.num_heads != 20
+        or video.num_layers != 32
+        or action.num_layers != 32
         or video.layers_settings != ["SWA", "SWA", "DSWA", "GATED"] * 8
-        or not video.seperated_timestep or not video.fuse_vae_embedding_in_latents
+        or not video.seperated_timestep
+        or not video.fuse_vae_embedding_in_latents
         or action.action_head_cfg.action_state_dim != 8
         or action.action_head_cfg.action_dim != 7
     ):
@@ -516,14 +587,25 @@ def main():
     torch.manual_seed(0)
     torch.set_num_threads(args.threads)
     path = args.output_dir / "io_manifest.json"
-    manifest = json.loads(path.read_text()) if path.exists() else {
-        "mode": "action", "frames": 1, "batch": 1, "height": 224, "width": 448,
-        "action_horizon": 32, "config": str(args.config), "checkpoint": str(args.checkpoint),
-        "qwen": {"drop_image": args.drop_image, "remove_system_prompt": args.rm_system_prompt},
-        "components": {},
-    }
+    manifest = (
+        json.loads(path.read_text())
+        if path.exists()
+        else {
+            "mode": "action",
+            "frames": 1,
+            "batch": 1,
+            "height": 224,
+            "width": 448,
+            "action_horizon": 32,
+            "config": str(args.config),
+            "checkpoint": str(args.checkpoint),
+            "qwen": {"drop_image": args.drop_image, "remove_system_prompt": args.rm_system_prompt},
+            "components": {},
+        }
+    )
     if (
-        manifest["mode"] != "action" or manifest["frames"] != 1
+        manifest["mode"] != "action"
+        or manifest["frames"] != 1
         or manifest["checkpoint"] != str(args.checkpoint)
         or manifest["config"] != str(args.config)
         or manifest["qwen"]["drop_image"] != args.drop_image

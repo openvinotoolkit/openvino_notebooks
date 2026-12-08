@@ -28,8 +28,8 @@
 +
 +            self.pipeline = OVActionPipeline(
 +                os.environ["WAM_OV_MODEL_DIR"],
-+                device=os.environ.get("WAM_OV_DEVICE", "GPU"),
-+                qwen_device=os.environ.get("WAM_OV_QWEN_DEVICE", "GPU"),
++                device=os.environ.get("WAM_OV_DEVICE", "CPU"),
++                qwen_device=os.environ.get("WAM_OV_QWEN_DEVICE", os.environ.get("WAM_OV_DEVICE", "CPU")),
 +                cache_dir=os.environ.get("WAM_OV_CACHE_DIR"),
 +                qwen_text_only=os.environ.get("WAM_OV_QWEN_TEXT_ONLY", "0") == "1",
 +            )
@@ -103,7 +103,7 @@
 +
 +class OVActionPipeline:
 +    def __init__(
-+        self, model_dir, device="GPU", qwen_device="GPU", cache_dir=None, qwen_text_only=False,
++        self, model_dir, device="CPU", qwen_device="CPU", cache_dir=None, qwen_text_only=False,
 +    ):
 +        self.root = Path(model_dir).expanduser().resolve()
 +        self.manifest = json.loads((self.root / "io_manifest.json").read_text())
@@ -174,7 +174,7 @@
 +    def component(self, name):
 +        device = self.qwen_device if name.startswith("qwen_") else self.device
 +        config = {"PERFORMANCE_HINT": "LATENCY", "NUM_STREAMS": "1",
-+                  "INFERENCE_PRECISION_HINT": "f16"}
++                  "INFERENCE_PRECISION_HINT": "f16" if device.startswith("GPU") else "f32"}
 +        if device.startswith("CPU"):
 +            config["INFERENCE_NUM_THREADS"] = int(os.environ.get("OMP_NUM_THREADS", "4"))
 +            config["INFERENCE_PRECISION_HINT"] = "f32"
@@ -806,8 +806,8 @@
 +
 +if [[ "${WAM_BACKEND}" == "openvino" ]]; then
 +  export WAM_OV_MODEL_DIR="${WAM_OV_MODEL_DIR:-${KAIROS_WAM_ROOT}/../action-native-export}"
-+  export WAM_OV_DEVICE="${WAM_OV_DEVICE:-GPU}"
-+  export WAM_OV_QWEN_DEVICE="${WAM_OV_QWEN_DEVICE:-GPU}"
++  export WAM_OV_DEVICE="${WAM_OV_DEVICE:-CPU}"
++  export WAM_OV_QWEN_DEVICE="${WAM_OV_QWEN_DEVICE:-${WAM_OV_DEVICE}}"
 +  if [[ ! -f "${WAM_OV_MODEL_DIR}/io_manifest.json" ]]; then
 +    echo "ERROR: missing OV manifest: ${WAM_OV_MODEL_DIR}/io_manifest.json" >&2
 +    exit 2
@@ -966,7 +966,7 @@
  libero_configure_egl_backend
  
 --- /dev/null
-+++ b/benchmarks/libero_plus/configs/libero_wam_infer_config_ptl.py
++++ b/benchmarks/libero_plus/configs/libero_wam_infer_config_cpu_qwen.py
 @@ -0,0 +1,12 @@
 +import os
 +
@@ -981,10 +981,10 @@
 +    ),
 +)
 --- /dev/null
-+++ b/benchmarks/libero_plus/requirements-eval-ptl.txt
++++ b/benchmarks/libero_plus/requirements-eval-cpu.txt
 @@ -0,0 +1,35 @@
-+# PTL simulator/client only. Install in a separate Python 3.10 environment:
-+# uv pip install --python "$EVAL_PYTHON" --torch-backend cpu -r requirements-eval-ptl.txt
++# CPU simulator/client only. Install in a separate Python 3.10 environment:
++# uv pip install --python "$EVAL_PYTHON" --torch-backend cpu -r requirements-eval-cpu.txt
 +# Never install this file into the working Kairos XPU inference environment.
 +hydra-core==1.2.0
 +omegaconf==2.3.0
@@ -1021,7 +1021,7 @@
 --- /dev/null
 +++ b/benchmarks/libero_plus/smoke_simulator.py
 @@ -0,0 +1,142 @@
-+"""Verify a LIBERO-Plus task on PTL without a model server or policy rollout."""
++"""Verify a LIBERO-Plus task without a model server or policy rollout."""
 +
 +import argparse
 +import json
@@ -1052,7 +1052,7 @@
 +    if not package.is_relative_to(root):
 +        raise RuntimeError(f"Wrong LIBERO package imported: {package}")
 +    if torch.version.cuda is not None:
-+        raise RuntimeError("The PTL simulator client must use CPU Torch")
++        raise RuntimeError("The simulator client must use CPU Torch")
 +    for key in ("bddl_files", "init_states", "assets"):
 +        path = Path(get_libero_path(key))
 +        if not path.is_dir():
@@ -1221,7 +1221,7 @@
  
  LIBERO_PLUS_SUITES = (
      "libero_spatial",
-@@ -26,6 +33,76 @@
+@@ -26,6 +33,86 @@
      / "benchmark"
      / "task_classification.json"
  )
@@ -1240,6 +1240,7 @@
 +
 +    def get_task_init_states(self, index: int):
 +        import torch
++        import numpy as np
 +        from libero.libero import get_libero_path
 +
 +        task = self.get_task(index)
@@ -1256,8 +1257,17 @@
 +            path = root / task.problem_folder / name
 +        if not path.is_file():
 +            raise FileNotFoundError(f"Official initial state not found for {task.name}: {path}")
-+        # Official LIBERO initial states contain NumPy objects, not just tensors.
-+        states = torch.load(path, map_location="cpu", weights_only=False)
++        # Official files serialize numeric NumPy arrays rather than tensors.
++        with torch.serialization.safe_globals([
++            np.core.multiarray._reconstruct, np.ndarray, np.dtype,
++            type(np.dtype(np.float32)), type(np.dtype(np.float64)),
++        ]):
++            states = torch.load(path, map_location="cpu", weights_only=True)
++        if (
++            not isinstance(states, np.ndarray) or states.dtype not in (np.float32, np.float64)
++            or states.ndim not in (1, 2) or not states.size or not np.isfinite(states).all()
++        ):
++            raise ValueError(f"Expected finite numeric initial states [episodes, state] in {path}")
 +        if states.ndim == 1:
 +            states = states.reshape(1, -1)
 +        return states
