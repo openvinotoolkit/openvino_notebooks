@@ -687,6 +687,7 @@ minicpm
 MiniCPM
 MiniLM
 Ministral
+misaki
 mistralai
 MLLM
 MLLMs
