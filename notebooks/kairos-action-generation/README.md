@@ -28,9 +28,9 @@ Historical optimized measurements are not results of the released-wheel workflow
 The seven-loop Gated DeltaNet optimization can be achieved with an OpenVINO
 build containing the corresponding compiler-pass PR:
 
-**OpenVINO PR:** `PASTE_OPENVINO_PR_URL_HERE`
+**OpenVINO PR:** [#40953](https://github.com/openvinotoolkit/openvino/pull/40953) (draft).
 
-Replace the placeholder with the PR link. Using that optimized path requires an
+Using that optimized path requires an
 OpenVINO build containing the PR; the notebook does not build or patch OpenVINO.
 
 ## Requirements and limitations

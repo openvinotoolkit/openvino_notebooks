@@ -1,9 +1,11 @@
 import ast
+from contextlib import chdir
 import json
 import os
 import pickle
 import shutil
 from pathlib import Path
+import subprocess
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -67,6 +69,19 @@ class InitialStateLoadingTests(unittest.TestCase):
 
 
 class CPUComponentTests(unittest.TestCase):
+    def test_default_example_keeps_models_and_can_run_again(self):
+        notebook = json.loads(Path(__file__).with_name("kairos-action-generation.ipynb").read_text())
+        cell = next(cell for cell in notebook["cells"] if cell["id"] == "kairos-default-component")
+        source = "".join(cell["source"])
+        for original, replacement in cell["metadata"]["test_replace"].items():
+            source = source.replace(original, replacement)
+        scope = {"Path": Path, "device": SimpleNamespace(value="CPU")}
+        with tempfile.TemporaryDirectory() as directory, chdir(directory):
+            for _ in range(2):
+                exec(compile(source, "<default CPU example>", "exec"), scope)
+                for filename in ("proprio.onnx", "proprio.xml", "proprio.bin", "proprio-int8.xml", "proprio-int8.bin"):
+                    self.assertTrue((Path("model/kairos-component") / filename).is_file(), filename)
+
     def test_cpu_component_benchmark_preserves_fp32_execution(self):
         compiled_models = []
 
@@ -97,6 +112,58 @@ class CPUComponentTests(unittest.TestCase):
             np.testing.assert_allclose(output, offset, rtol=0, atol=1e-7)
             self.assertEqual(compiled.get_property("INFERENCE_PRECISION_HINT"), ov.Type.f32)
             self.assertEqual(len(result["test"]["samples_ms"]), 2)
+
+
+class RepositoryPreparationTests(unittest.TestCase):
+    def test_setup_checks_out_pinned_commit_after_pull_request_head_advances(self):
+        notebook = json.loads(Path(__file__).with_name("kairos-action-generation.ipynb").read_text())
+        code = [
+            node
+            for cell in notebook["cells"]
+            if cell["cell_type"] == "code" and not "".join(cell["source"]).startswith("%pip")
+            for node in ast.parse("".join(cell["source"])).body
+        ]
+        clone_at = next(node for node in code if isinstance(node, ast.FunctionDef) and node.name == "clone_at")
+        prepare_call = next(
+            node
+            for node in ast.walk(ast.Module(body=code, type_ignores=[]))
+            if isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "clone_at"
+            and isinstance(node.args[1], ast.Name)
+            and node.args[1].id == "REVISION"
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            origin, target = Path(directory) / "origin", Path(directory) / "dependency"
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", str(origin), *args], text=True).strip()
+
+            subprocess.run(["git", "init", "--initial-branch=main", str(origin)], check=True, capture_output=True)
+            git("config", "user.name", "Notebook test")
+            git("config", "user.email", "notebook-test@example.com")
+            git("commit", "--allow-empty", "-m", "Pinned source")
+            revision = git("rev-parse", "HEAD")
+            git("commit", "--allow-empty", "-m", "Updated pull request")
+            tip = git("rev-parse", "HEAD")
+            git("update-ref", "refs/pull/63/head", tip)
+            scope = {
+                "run": lambda command: subprocess.run([str(part) for part in command], check=True, capture_output=True),
+                "subprocess": subprocess,
+            }
+            exec(compile(ast.Module(body=[clone_at], type_ignores=[]), "<notebook clone helper>", "exec"), scope)
+            helper = scope["clone_at"]
+            scope.update(REVISION=revision, REPO=target)
+            scope["clone_at"] = lambda url, *args, **kwargs: helper(str(origin), *args, **kwargs)
+            for _ in range(2):
+                statement = ast.fix_missing_locations(ast.Module(body=[ast.Expr(value=prepare_call)], type_ignores=[]))
+                exec(compile(statement, "<notebook preparation>", "exec"), scope)
+                actual = subprocess.check_output(["git", "-C", str(target), "rev-parse", "HEAD"], text=True).strip()
+                self.assertEqual(actual, revision)
+            subprocess.run(["git", "-C", str(target), "checkout", "--detach", tip], check=True, capture_output=True)
+            with self.assertRaisesRegex(RuntimeError, "Unexpected revision"):
+                helper(str(origin), revision, target)
+            self.assertEqual(subprocess.check_output(["git", "-C", str(target), "rev-parse", "HEAD"], text=True).strip(), tip)
 
 
 class SimulatorRunSetupTests(unittest.TestCase):
