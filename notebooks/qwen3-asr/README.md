@@ -26,6 +26,8 @@ The tutorial consists of the following steps:
 - Convert model to OpenVINO intermediate representation (IR) format with Optimum Intel
 - Run Speech Recognition
 - Predict word-level timestamps with the forced aligner
+- Optimize the forced aligner
+- Predict word-level timestamps with OpenVINO GenAI
 - Launch interactive demo
 
 ## Installation Instructions
