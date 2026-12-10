@@ -2260,12 +2260,12 @@
         },
         "notebook": {
             "hashes": [
-                "sha256:5e3445616fb2c590015434045f5b297566c2e09c636d1837efc62bef85892c9f",
-                "sha256:b27b4af6e410e7456cfffc6fb5a764dcfb7a331408907d483024d6ddb5ec05f2"
+                "sha256:24af37c424a6591741f2859ce2f0a7a3bbbdde17dc9ec6f4a73cf5c26fcaa1e7",
+                "sha256:283dbbc719200315f2bba01f616a6eb0ee12438cde3a5689eaca8652be2fb6b0"
             ],
             "index": "pypi",
             "markers": "python_version >= '3.10'",
-            "version": "==7.6.5"
+            "version": "==7.6.6"
         },
         "notebook-shim": {
             "hashes": [
