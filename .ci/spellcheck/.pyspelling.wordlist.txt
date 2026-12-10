@@ -138,6 +138,7 @@ CLI
 cli
 CLIP's
 ClipBasedHeadEstimator
+Cloudflare
 CLS
 CMs
 CMVN
@@ -395,6 +396,7 @@ genAI
 GenerationConfig
 GenerationMixin
 GGUF
+GiB
 Girshick
 Gitee
 Glimmer
