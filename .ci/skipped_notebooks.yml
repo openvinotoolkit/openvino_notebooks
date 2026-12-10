@@ -505,7 +505,7 @@
         - macos-13
         - ubuntu-22.04
         - windows-2022
-# Clef is 27B: it needs about 120 GB of disk and a 128 GB RAM machine, and conversion plus inference took about 12 minutes on a high-end desktop, so CI runners would run out of memory or time.
+# Clef-Flash needs about 40 GB of disk and 25 GiB of memory; the optional 27B model needs more, so CI runners would run out of memory or time.
 - notebook: notebooks/clef-decision/clef-decision.ipynb
   skips:
     - os:
