@@ -505,3 +505,10 @@
         - macos-13
         - ubuntu-22.04
         - windows-2022
+# Clef is 27B: it needs about 120 GB of disk and a 128 GB RAM machine, and conversion plus inference took about 12 minutes on a high-end desktop, so CI runners would run out of memory or time.
+- notebook: notebooks/clef-decision/clef-decision.ipynb
+  skips:
+    - os:
+        - macos-13
+        - ubuntu-22.04
+        - windows-2022
