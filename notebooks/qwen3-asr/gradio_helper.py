@@ -6,7 +6,6 @@ Based on the official Qwen3-ASR demo: https://huggingface.co/spaces/Qwen/Qwen3-A
 import base64
 import io
 import tempfile
-import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -14,6 +13,8 @@ import gradio as gr
 import numpy as np
 import torch
 from scipy.io.wavfile import write as wav_write
+
+from metrics_helper import transcribe_with_metrics
 
 # Supported languages (same as official Qwen3-ASR)
 SUPPORTED_LANGUAGES = [
@@ -264,18 +265,18 @@ def make_demo(asr_model, processor, aligner_model=None, aligner_processor=None):
         # Optional context (names, terms) is written into the system message of the prompt.
         prompt = (context or "").strip() or None
 
-        start_time = time.time()
-
-        # 1. Transcribe -- identical flow to the original transformers model.
-        inputs = processor.apply_transcription_request(audio=wav, language=language, prompt=prompt)
-        inputs = inputs.to(asr_model.device)
-        generated_ids = asr_model.generate(**inputs, max_new_tokens=256)
-        generated_ids = generated_ids[:, inputs["input_ids"].shape[1] :]
-        parsed = processor.decode(generated_ids, return_format="parsed")[0]
-        detected_language = parsed.get("language", "") or (language or "")
-        transcription = parsed.get("transcription", "") or ""
-
-        inference_time = time.time() - start_time
+        # 1. Transcribe and measure latency/throughput with the shared helper.
+        result = transcribe_with_metrics(
+            model=asr_model,
+            processor=processor,
+            audio=wav,
+            sr=sr,
+            language=language,
+            prompt=prompt,
+            max_new_tokens=256,
+        )
+        detected_language = result["language"]
+        transcription = result["transcription"]
 
         # 2. Optionally compute word-level timestamps with the forced aligner.
         timestamps = None
@@ -299,9 +300,11 @@ def make_demo(asr_model, processor, aligner_model=None, aligner_processor=None):
                 timestamps = None
                 print(f"Forced alignment failed: {e}")
 
-        audio_duration = len(wav) / sr
         metrics = (
-            f"Inference time: {inference_time:.2f}s | " f"Audio duration: {audio_duration:.2f}s | " f"RTF: {inference_time / max(audio_duration, 0.1):.3f}"
+            f"Inference time: {result['inference_time_s']:.2f}s | "
+            f"TTFT: {result['ttft_s'] * 1000:.0f}ms | "
+            f"Audio duration: {result['audio_duration_s']:.2f}s | "
+            f"RTF: {result['rtf']:.3f}"
         )
 
         ts_update = gr.update(value=timestamps, visible=True) if timestamps else gr.update(value=None, visible=False)
