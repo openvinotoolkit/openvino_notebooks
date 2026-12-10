@@ -31,7 +31,9 @@ Device selection is not a guarantee that every device supports the model; compil
 
 This is a self-contained example. Start it with Jupyter installed. The first code cell fetches repository helpers and sets up a notebook-specific virtual environment; the next cell installs dependencies into that environment. For the general setup, see the [OpenVINO Notebooks Installation Guide](../../README.md).
 
-The optional PyTorch XPU checks require an Intel XPU-enabled PyTorch build and a system with `torch.xpu.is_available()` set to `True`. Use the commented XPU installation cell, restart the kernel, then enable the desired checks.
+The optional PyTorch XPU checks require an Intel XPU-enabled PyTorch build and a system with `torch.xpu.is_available()` set to `True`. After the CPU installation, use the commented cell to install `torch==2.14.1+xpu` from the official XPU index. This explicit build replaces the CPU wheel. Restart the kernel, rerun from the first cell, then enable the desired checks.
+
+Audio is decoded with SoundFile and `Audio(decode=False)`; the `datasets[audio]` extra and TorchCodec are not required.
 
 WER and XPU checks are disabled by default. Benchmarks use two warmups and ten timed forwards; CI metadata reduces shapes and iteration counts. Cold checkpoint download and conversion can exceed five minutes. External 500-utterance WER and latency tables were measured separately with OpenVINO 2026.3.1 and are not promised outputs of a Run All execution.
 
