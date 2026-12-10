@@ -27,8 +27,10 @@ The tutorial consists of the following steps:
 - Run Speech Recognition
 - Predict word-level timestamps with the forced aligner
 - Optimize the forced aligner
-- Predict word-level timestamps with OpenVINO GenAI
+- Predict word-level timestamps with OpenVINO GenAI (optional)
 - Launch interactive demo
+
+The OpenVINO GenAI step is optional and off by default. It installs a few GB of packages into a temporary virtual environment and exports two more models of about 0.9 GB each, which takes several minutes. Forced-alignment timestamps in OpenVINO GenAI are supported for 9 of the 11 languages of the model (Japanese and Korean segmentation is not implemented yet).
 
 ## Installation Instructions
 
