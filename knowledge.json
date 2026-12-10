@@ -337,6 +337,37 @@
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
   },
+  "2cf1aafd78f0": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled for maintainers with a suggested pip retry or --no-cache-dir step; no code change.",
+     "applied_learning": "Applied the lesson that dgpu pip hash mismatches are runner proxy issues, so no pin change was attempted.",
+     "confidence": "medium",
+     "date": "2026-12-10",
+     "dead_ends": "Pin changes ruled out: the pinned requirements are unchanged and passed on cpu and earlier nights; the failing package name is not in the log so no pin can be targeted.",
+     "lesson": "For pip hash mismatch on dgpu runners, check whether other dgpu notebooks failed in the same run before changing pins; a shared retry in pip_helper is the testable remedy. Unverified without the full pip output.",
+     "next_step": "If it recurs on dgpu, add retry in utils/pip_helper.pip_install and capture pip verbose output to name the mismatching package.",
+     "nightly_run_id": 48439786990,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48439786990",
+     "outcome": "issue",
+     "prior_feedback": "Memory notes for 6746fde8fc3d and 35ea75eb2571 (2026-12-02/06) reached issue outcomes with the same dgpu pip hash/proxy pattern; issue 3976 open and unvalidated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48464212353",
+     "root_cause": "pip install in the sensevoice-small install cell failed with a sha256 hash mismatch on an unnamed package on the dgpu py3.11 runner; same install passed on cpu py3.11 and on this notebook the previous night, so likely a corrupt or proxied download, same pattern as sig 6746fde8fc3d (issue 3976).",
+     "self_assessment": "Supported by the hash mismatch message and passing cpu run; the package name and the proxy cause were not verified because job logs were not readable."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "dependency",
+   "exception_type": "CalledProcessError",
+   "first_seen": "2026-12-10",
+   "headline": "CalledProcessError: Command '['/__w/openvino_notebooks/openvino_notebooks/notebooks/sensevoice-small/.venv/bin/python', '-m', 'pip', 'install', '-q', 'git+https://github.com/huggingface/optimum-intel.git@883580d3de55f8f54d857eda5a3dfed44e4c06d9', 'openvino>=2026.5.0', 'openvino-tokenizers>=2026.5.0\u2026",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-10",
+   "notebooks": [
+    "notebooks/sensevoice-small/sensevoice-small.ipynb"
+   ]
+  },
   "2d62c0a400ba": {
    "attempts": [
     {
@@ -902,6 +933,37 @@
     "notebooks/vjepa-2.1/vjepa2-video-embeddings.ipynb"
    ]
   },
+  "699f0596fa88": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled suspected-transient; no code change.",
+     "applied_learning": "Applied the lesson to trace the secondary import error to the earlier install failure and to compare sibling failures in the same job; this found the shared DNS failure with group dc65495eeb67.",
+     "confidence": "medium",
+     "date": "2026-12-10",
+     "dead_ends": "Code change ruled out: the notebook passed on cpu with openvino 2026.5.1 and the install lines are unchanged; the first pip line failure output is not in the digest.",
+     "lesson": "When ModuleNotFoundError appears right after a %pip cell on a GPU runner, compare other groups failing in the same job id for a proxy/DNS error before suggesting dependency changes; unverified without pip output.",
+     "next_step": "Check the next nightly; if it recurs on igpu, retry installs in the notebook or the runner proxy DNS. Note issue 3877 would block this notebook next at the ModelScope checkpoint download.",
+     "nightly_run_id": 48439786990,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48439786990",
+     "outcome": "issue",
+     "prior_feedback": "Memory note for 53783afa3cdf and issue 3877 describe ModelScope 403 for the same notebook on gpu runners; no prior note for this signature.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48464212353",
+     "root_cause": "The %pip install cell in gdrnpp-full-pipeline did not install openvino on the igpu py3.11 runner (other packages from the second pip line were present); the same job failed deepseek-r1 with a DNS failure for proxy-dmz.intel.com, so a transient runner DNS/proxy outage during install is likely; %pip -q does not raise on failure.",
+     "self_assessment": "The shared job and DNS failure support a transient cause; the pip error itself was not visible, so it is inferred."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "dependency",
+   "exception_type": "ModuleNotFoundError",
+   "first_seen": "2026-12-10",
+   "headline": "ModuleNotFoundError: No module named 'openvino'",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-10",
+   "notebooks": [
+    "notebooks/gdrnpp-full-pipeline/gdrnpp-full-pipeline.ipynb"
+   ]
+  },
   "6a79d28cbfad": {
    "attempts": [
     {
@@ -1184,7 +1246,7 @@
    "error_class": "other",
    "exception_type": "Exception",
    "first_seen": "2026-12-01",
-   "headline": "Exception: 403 Client Error: Forbidden for url: https://github-production-user-asset-6210df.s3.amazonaws.com/91237924/585170821-fda2c6f6-bbba-4ece-b90b-c42bca60e525.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=***REDACTED***%2F20261201%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261…",
+   "headline": "Exception: 403 Client Error: Forbidden for url: https://github-production-user-asset-6210df.s3.amazonaws.com/91237924/585170821-fda2c6f6-bbba-4ece-b90b-c42bca60e525.png?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=***REDACTED***%2F20261201%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261\u2026",
    "investigations": 1,
    "kind": "error",
    "last_seen": "2026-12-01",
@@ -1440,6 +1502,37 @@
    "last_seen": "2026-11-30",
    "notebooks": [
     "notebooks/yolov11-optimization/yolov11-object-detection.ipynb"
+   ]
+  },
+  "a6c067f5a406": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled suspected-transient; no code change.",
+     "applied_learning": "Applied the lesson to trace the secondary numpy import error back to the install cell.",
+     "confidence": "low",
+     "date": "2026-12-10",
+     "dead_ends": "Pin or dependency edit ruled out: the pip error output is not in the digest, and py3.12 windows passed previously with identical install line.",
+     "lesson": "For ModuleNotFoundError of numpy on windows with only setuptools and wheel in the environment diff, the install cell failed; fetch the pip output of that cell first. Unverified for this case.",
+     "next_step": "Check next nightly; if repeated, read the treon step log for the pip error around the install cell and consider a retry in the notebook install cell.",
+     "nightly_run_id": 48439786990,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48439786990",
+     "outcome": "issue",
+     "prior_feedback": "none available: no tracked item or memory note for this signature or for windows py3.12 pip failures.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48464212353",
+     "root_cause": "unknown; numpy and openvino are both missing in the meter-reader venv on cpu-windows py3.12 (only setuptools and wheel present), so the single %pip install cell installed nothing; the same notebook passed on the previous three nights and on windows py3.11, which points to a transient install failure, unverified.",
+     "self_assessment": "Established that the install cell produced no packages; could not verify why because job logs were not readable and the pip output is absent from the digest."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "dependency",
+   "exception_type": "ModuleNotFoundError",
+   "first_seen": "2026-12-10",
+   "headline": "ModuleNotFoundError: No module named 'numpy'",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-10",
+   "notebooks": [
+    "notebooks/meter-reader/meter-reader.ipynb"
    ]
   },
   "aa6b1a3c5a95": {
@@ -1807,6 +1900,37 @@
     "notebooks/omnivoice/omnivoice.ipynb"
    ]
   },
+  "dc65495eeb67": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled suspected-transient; no code change.",
+     "applied_learning": "Applied the lesson to separate proxy/network issues from notebook defects and to correlate with sibling failures in the same job.",
+     "confidence": "high",
+     "date": "2026-12-10",
+     "dead_ends": "Code change ruled out: the failing call is a model-info lookup that cannot be fixed by notebook edits.",
+     "lesson": "A name-resolution error for proxy-dmz.intel.com on a GPU runner can cause several unrelated signatures in the same job; check job-level co-failures. Unverified beyond tonight.",
+     "next_step": "Check the next nightly; if DNS failures recur on igpu runners, escalate to runner infrastructure owners; a retry around the Hugging Face call is optional.",
+     "nightly_run_id": 48439786990,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48439786990",
+     "outcome": "issue",
+     "prior_feedback": "Memory note for 71fea93268f9 (apt-get 504 on the internal mirror proxy on gpu runners, issue 3880 completed) shows earlier proxy trouble on the same runner class.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48464212353",
+     "root_cause": "Hugging Face API call in deepseek-r1 failed with ProxyError because the igpu runner could not resolve proxy-dmz.intel.com (temporary name-resolution failure); the notebook passed the previous three nights and on cpu, so this is a runner network problem, not a notebook defect.",
+     "self_assessment": "Supported by the DNS error message and passing history; the same job also produced group 699f0596fa88."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "network",
+   "exception_type": "ProxyError",
+   "first_seen": "2026-12-10",
+   "headline": "ProxyError: (MaxRetryError('HTTPSConnectionPool(host=\\'huggingface.co\\', port=443): Max retries exceeded with url: /api/models/OpenVINO/DeepSeek-R1-Distill-Qwen-1.5B-int4-ov (Caused by ProxyError(\\'Unable to connect to proxy\\', NameResolutionError(\"HTTPSConnection(host=\\'proxy-dmz.intel.com\\', port\u2026",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-10",
+   "notebooks": [
+    "notebooks/deepseek-r1/deepseek-r1.ipynb"
+   ]
+  },
   "de4825d5f00a": {
    "attempts": [
     {
@@ -1892,7 +2016,7 @@
    "error_class": "other",
    "exception_type": "Exception",
    "first_seen": "2026-12-05",
-   "headline": "Exception: 403 Client Error: Forbidden for url: https://github-production-user-asset-6210df.s3.amazonaws.com/29454499/319483352-d5fbbd1a-d484-415c-88cb-9986625b7b11.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=***REDACTED***%2F20261205%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261…",
+   "headline": "Exception: 403 Client Error: Forbidden for url: https://github-production-user-asset-6210df.s3.amazonaws.com/29454499/319483352-d5fbbd1a-d484-415c-88cb-9986625b7b11.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=***REDACTED***%2F20261205%2Fus-east-1%2Fs3%2Faws4_request&X-Amz-Date=20261\u2026",
    "investigations": 1,
    "kind": "error",
    "last_seen": "2026-12-05",
@@ -1930,6 +2054,22 @@
   "f5a035f89961": {
    "attempts": [
     {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name.",
+     "confidence": "high",
+     "date": "2026-12-10",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 48439786990,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48439786990",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-08 reached the same none outcome; issue 3879 still open, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48464212353",
+     "root_cause": "snapshot_download of the gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
+     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and the 4-night history; no fix attempted and none appropriate."
+    },
+    {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name",
      "confidence": "high",
@@ -1960,32 +2100,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47744009327",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only the request ID differs.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
-     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 instead of filing a duplicate.",
-     "confidence": "high",
-     "date": "2026-12-06",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook.",
-     "nightly_run_id": 47587716909,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47587716909",
-     "outcome": "none",
-     "prior_feedback": "Memory notes from 2026-11-24 to 2026-12-05 reached the same none outcome; issue 3879 still open, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47603288056",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo across 4 nights; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1759dd-3c3e7781089812d2784660af;aa1bb4b2-da73-43b5-a2e4-b889c59d8891) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt. Access to model fac\u2026",
-   "investigations": 13,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b19fa76-5b1164e00db5b18572618fa5;df1fb7af-774b-4178-bca5-37e801567039) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt. Access to model fac\u2026",
+   "investigations": 14,
    "kind": "error",
-   "last_seen": "2026-12-08",
+   "last_seen": "2026-12-10",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
