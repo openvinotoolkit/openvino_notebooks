@@ -2,7 +2,9 @@
 
 [Moonshine Streaming Medium](https://huggingface.co/moonshine-ai/moonshine-streaming-medium) is a 245M-parameter English automatic speech recognition (ASR) model. It combines a sliding-window encoder with an autoregressive decoder and is designed for low-latency, on-device transcription.
 
-This tutorial downloads the official Hugging Face checkpoint, optionally runs it with PyTorch XPU, converts it to a dynamic OpenVINO IR, and implements the growing decoder-prefix generation loop required by the exported model. It also demonstrates data-free NNCF weight-only INT8 and grouped INT4 compression.
+This tutorial downloads the pinned official Hugging Face checkpoint, optionally runs it with PyTorch XPU, converts it to a dynamic OpenVINO IR, and prints an offline whole-utterance transcript using growing decoder-prefix generation. It also demonstrates data-free NNCF INT8 weight-only compression.
+
+"Streaming" is the model family name: this notebook does not implement live audio streaming or a decoder KV cache. The full encoder and decoder prefix are evaluated for every generated token. Medium is retained to match the validated checkpoint; its approximately 1 GB FP32 download and conversion require several GB of host RAM. Tiny and Small are lower-resource alternatives requiring separate export and accuracy validation.
 
 ## Notebook Contents
 
@@ -13,10 +15,12 @@ The tutorial covers:
 3. Optional PyTorch XPU enablement and source-framework transcription.
 4. Dynamic OpenVINO model export.
 5. Growing-prefix OpenVINO inference.
-6. CPU/GPU/NPU discovery, compilation, and performance-counter profiling.
-7. Moonshine validation with optional LibriSpeech `test-clean` WER evaluation.
-8. Data-free NNCF INT8 weight-only compression and validation.
-9. Roofline interpretation and fusion observations.
+6. OpenVINO device selection and dynamic/static fixed-forward latency benchmarks.
+7. Optional LibriSpeech `test-clean` WER and PyTorch XPU logit validation.
+8. Data-free NNCF INT8 weight-only compression, size comparison, and optional matched WER evaluation.
+9. Dynamic execution considerations and explicitly labelled external reference measurements.
+
+Device selection is not a guarantee that every device supports the model; compilation errors are surfaced directly. Fixed-forward benchmarks are not complete transcription latency or streaming response latency.
 
 ### License and data
 
@@ -25,8 +29,10 @@ The tutorial covers:
 
 ## Installation Instructions
 
-This is a self-contained example. Run it in a Python virtual environment with Jupyter installed. The notebook installs its Python dependencies in the first code cell. For the general setup, see the [OpenVINO Notebooks Installation Guide](../../README.md).
+This is a self-contained example. Start it with Jupyter installed. The first code cell fetches repository helpers and sets up a notebook-specific virtual environment; the next cell installs dependencies into that environment. For the general setup, see the [OpenVINO Notebooks Installation Guide](../../README.md).
 
-The optional PyTorch XPU section requires an Intel XPU-enabled PyTorch build and a system with `torch.xpu.is_available()` set to `True`; otherwise it is skipped.
+The optional PyTorch XPU checks require an Intel XPU-enabled PyTorch build and a system with `torch.xpu.is_available()` set to `True`. Use the commented XPU installation cell, restart the kernel, then enable the desired checks.
+
+WER and XPU checks are disabled by default. Benchmarks use two warmups and ten timed forwards; CI metadata reduces shapes and iteration counts. Cold checkpoint download and conversion can exceed five minutes. External 500-utterance WER and latency tables were measured separately with OpenVINO 2026.3.1 and are not promised outputs of a Run All execution.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/moonshine-streaming-asr/README.md" />
