@@ -156,6 +156,7 @@
 - [Voice tone cloning with OpenVoice and OpenVINO](./openvoice/openvoice.ipynb)
 - [OpenVINO Tokenizers: Incorporate Text Processing Into OpenVINO Pipelines](./openvino-tokenizers/openvino-tokenizers.ipynb)
 - [Object detection and masking from prompts with GroundedSAM (GroundingDINO + SAM) and OpenVINO](./grounded-segment-anything/grounded-segment-anything.ipynb)
+- [FasterWAM: convert and run a world-action model with OpenVINO](./faster-wam/faster-wam.ipynb)
 - [Convert Detectron2 Models to OpenVINO™](./detectron2-to-openvino/detectron2-to-openvino.ipynb)
 - [Quantize a Segmentation Model and Show Live Inference](./ct-segmentation-quantize/ct-segmentation-quantize-nncf.ipynb)
 - [OpenVINO™ Model conversion](./convert-to-openvino/convert-to-openvino.ipynb)
@@ -313,6 +314,7 @@
 - [Florence-2: Open Source Vision Foundation Model](./florence2/florence2.ipynb)
 - [Image generation with universal control using Flex.2 and OpenVINO](./flex.2-image-generation/flex.2-image-generation.ipynb)
 - [Multi-speaker dialogue generation with FireRedTTS‑2 and OpenVINO](./fireredtts2/fireredtts2.ipynb)
+- [FasterWAM: convert and run a world-action model with OpenVINO](./faster-wam/faster-wam.ipynb)
 - [Object segmentations with FastSAM and OpenVINO](./fast-segment-anything/fast-segment-anything.ipynb)
 - [Text-to-Image Generation with ERNIE-Image-Turbo and OpenVINO](./ernie-image/ernie-image.ipynb)
 - [Depth estimation with DepthAnything and OpenVINO](./depth-anything/depth-anything.ipynb)
@@ -345,5 +347,5 @@
 - [Quantize NLP models with Post-Training Quantization ​in NNCF](./language-quantize-bert/language-quantize-bert.ipynb)
 - [Quantization of Image Classification Models](./image-classification-quantization/image-classification-quantization.ipynb)
 - [Object detection and masking from prompts with GroundedSAM (GroundingDINO + SAM) and OpenVINO](./grounded-segment-anything/grounded-segment-anything.ipynb)
+- [FasterWAM: convert and run a world-action model with OpenVINO](./faster-wam/faster-wam.ipynb)
 - [Quantize a Segmentation Model and Show Live Inference](./ct-segmentation-quantize/ct-segmentation-quantize-nncf.ipynb)
-
