@@ -15,6 +15,8 @@ A collection of ready-to-run Jupyter notebooks for learning and experimenting wi
 
 List of all notebooks is available in [index file](./notebooks/README.md).
 
+- [KAIROS action generation with OpenVINO](./notebooks/kairos-action-generation/kairos-action-generation.ipynb): a CPU component example with optional full-policy export, benchmarking and simulator evaluation.
+
 [![-----------------------------------------------------](https://user-images.githubusercontent.com/10940214/155750931-fc094349-b6ec-4e1f-9f9a-113e67941119.jpg)]()
 
 ## Table of Contents
