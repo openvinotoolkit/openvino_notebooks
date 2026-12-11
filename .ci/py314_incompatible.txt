@@ -5,6 +5,9 @@
 # torch==2.7.1 has no Python 3.14 wheel.
 notebooks/aloha-act/aloha-act.ipynb
 
+# torch==2.7.1 has no Python 3.14 wheel (pinned by the FasterWAM repository).
+notebooks/faster-wam/faster-wam.ipynb
+
 # torch==2.8 has no Python 3.14 wheel.
 notebooks/detectron2-to-openvino/detectron2-to-openvino.ipynb
 
