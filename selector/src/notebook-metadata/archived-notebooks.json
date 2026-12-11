@@ -334,6 +334,25 @@
     }
   },
   {
+    "title": "Convert and Optimize FastReID person re-identification with OpenVINO™",
+    "path": "fast-reid/fast-reid.ipynb",
+    "imageUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/fast-reid/fast-reid.png?raw=true",
+    "lastBranch": "2026.3",
+    "githubUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/fast-reid/fast-reid.ipynb",
+    "models": [],
+    "tags": {
+      "categories": [
+        "Model Demos"
+      ],
+      "other": [
+        "ReID"
+      ],
+      "tasks": [
+        "Feature Extraction"
+      ]
+    }
+  },
+  {
     "title": "Convert and Run DRO-Grasp with OpenVINO™",
     "path": "dro-grasp/dro-grasp.ipynb",
     "imageUrl": null,
