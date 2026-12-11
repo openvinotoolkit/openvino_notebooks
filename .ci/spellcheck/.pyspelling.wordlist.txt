@@ -1061,6 +1061,7 @@ Rescaling
 ResNet
 resnet
 RetinaFace
+RetinaNet
 Retinex
 RetroMAE
 RGB
