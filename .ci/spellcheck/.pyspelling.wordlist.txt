@@ -39,6 +39,7 @@ Arcface
 argmax
 artstation
 arxiv
+aten
 asym
 ASPP
 ASR
@@ -244,6 +245,7 @@ denoises
 denoising
 denormalization
 denormalized
+decompositions
 depainting
 deployable
 DepthAnything
@@ -731,6 +733,7 @@ MPT
 MRL
 mRoPE
 MRPC
+MSAT
 msi
 mT
 MTP
@@ -847,6 +850,7 @@ openvoice
 OpenVoice
 OpenVoiceBaseClass
 opset
+optree
 optimizable
 Orca
 OSNet
@@ -1059,12 +1063,16 @@ rinna
 RLE
 RL
 RLCD
+RLDX
+rldx
 RLHF
+RLWRLD
 RMBG
 RMS
 RMSNorm
 RoBERTa
 roberta
+ROBOCASA
 ROI
 roi
 ROIs
