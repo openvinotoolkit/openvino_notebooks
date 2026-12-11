@@ -13,9 +13,11 @@ More details can be found in the original [model card](https://huggingface.co/co
 In this tutorial, we will:
 1. Install required dependencies
 2. Download the Laya checkpoint from the Hugging Face Hub
-3. Convert the model to OpenVINO IR with `optimum-cli`, choosing between fp16, int8 and int4 weight compression
-4. Run an email-triage example with the official `system_one` API on CPU or Intel GPU, measure inference latency and triage custom emails interactively
+3. Convert the model to OpenVINO IR with `optimum-intel`, choosing between fp16, int8 and int4 weight compression
+4. Run an email-triage example with the official `system_one` API on CPU or Intel GPU and measure inference latency
+5. Cut latency on Intel GPU with static-shape buckets and a split QKV projection, and check that decisions stay the same (identical for `fp16` on the evaluated sample; validate `int8`/`int4` on your own data)
+6. Triage custom emails interactively
 
-The notebook installs `optimum-intel` from the [fork branch](https://github.com/xiangfuxwang/optimum-intel-dev/tree/laya) that adds Laya export and inference support, until it is upstreamed.
+The notebook installs `optimum-intel` from a pinned commit (`b8b312d`) of the [fork branch `laya`](https://github.com/xiangfuxwang/optimum-intel-dev/tree/laya) that adds Laya export and inference support, until it is upstreamed. The commit is pinned because the GPU optimization relies on internals of the fork.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/laya-decision-models/README.md" />
