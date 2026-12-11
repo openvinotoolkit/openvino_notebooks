@@ -6,7 +6,6 @@ Based on the official Qwen3-ASR demo: https://huggingface.co/spaces/Qwen/Qwen3-A
 import base64
 import io
 import tempfile
-import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple, Union
 
@@ -14,6 +13,8 @@ import gradio as gr
 import numpy as np
 import torch
 from scipy.io.wavfile import write as wav_write
+
+from metrics_helper import transcribe_with_metrics
 
 # Supported languages (same as official Qwen3-ASR)
 SUPPORTED_LANGUAGES = [
@@ -228,20 +229,23 @@ def _resample(wav: np.ndarray, sr: int, target_sr: int = 16000) -> np.ndarray:
     return librosa.resample(wav.astype(np.float32), orig_sr=sr, target_sr=target_sr)
 
 
-def make_demo(asr_model, processor, aligner_model=None):
+def make_demo(asr_model, processor, aligner_model=None, aligner_processor=None):
     """
     Create a Gradio demo for Qwen3-ASR with OpenVINO (optimum-intel).
 
     Args:
         asr_model: an ``OVModelForSpeechSeq2Seq`` loaded from a Qwen3-ASR checkpoint.
-        processor: the ``AutoProcessor`` for the model (handles ``apply_transcription_request``,
-            ``decode`` and, for the aligner, ``prepare_forced_aligner_inputs`` / ``decode_forced_alignment``).
+        processor: the ``AutoProcessor`` for the model (handles ``apply_transcription_request`` and ``decode``).
         aligner_model: optional ``OVModelForQwen3ASRForcedAligner`` for word-level timestamps.
+        aligner_processor: the processor of the forced aligner checkpoint (``prepare_forced_aligner_inputs`` /
+            ``decode_forced_alignment``); defaults to ``processor``.
     """
+    if aligner_processor is None:
+        aligner_processor = processor
     lang_choices_disp, lang_map = _build_choices_and_map(SUPPORTED_LANGUAGES)
     lang_choices = ["Auto"] + lang_choices_disp
 
-    def transcribe(audio_upload: Any, lang_disp: str, progress=gr.Progress(track_tqdm=True)):
+    def transcribe(audio_upload: Any, lang_disp: str, context: str = "", progress=gr.Progress(track_tqdm=True)):
         """Transcribe (and optionally align) the uploaded audio, mirroring the original model API."""
         if audio_upload is None:
             return "", "", gr.update(value=None, visible=False), ""
@@ -258,24 +262,27 @@ def make_demo(asr_model, processor, aligner_model=None):
         if lang_disp and lang_disp != "Auto":
             language = lang_map.get(lang_disp, lang_disp)
 
-        start_time = time.time()
+        # Optional context (names, terms) is written into the system message of the prompt.
+        prompt = (context or "").strip() or None
 
-        # 1. Transcribe -- identical flow to the original transformers model.
-        inputs = processor.apply_transcription_request(audio=wav, sampling_rate=sr, language=language)
-        inputs = inputs.to(asr_model.device)
-        generated_ids = asr_model.generate(**inputs, max_new_tokens=256)
-        generated_ids = generated_ids[:, inputs["input_ids"].shape[1] :]
-        parsed = processor.decode(generated_ids, return_format="parsed")[0]
-        detected_language = parsed.get("language", "") or (language or "")
-        transcription = parsed.get("transcription", "") or ""
-
-        inference_time = time.time() - start_time
+        # 1. Transcribe and measure latency/throughput with the shared helper.
+        result = transcribe_with_metrics(
+            model=asr_model,
+            processor=processor,
+            audio=wav,
+            sr=sr,
+            language=language,
+            prompt=prompt,
+            max_new_tokens=256,
+        )
+        detected_language = result["language"]
+        transcription = result["transcription"]
 
         # 2. Optionally compute word-level timestamps with the forced aligner.
         timestamps = None
         if aligner_model is not None and transcription.strip():
             try:
-                aligner_inputs, word_lists = processor.prepare_forced_aligner_inputs(
+                aligner_inputs, word_lists = aligner_processor.prepare_forced_aligner_inputs(
                     audio=wav,
                     transcript=transcription,
                     language=detected_language or "English",
@@ -283,7 +290,7 @@ def make_demo(asr_model, processor, aligner_model=None):
                 aligner_inputs = aligner_inputs.to(aligner_model.device)
                 with torch.inference_mode():
                     outputs = aligner_model(**aligner_inputs)
-                timestamps = processor.decode_forced_alignment(
+                timestamps = aligner_processor.decode_forced_alignment(
                     logits=outputs.logits,
                     input_ids=aligner_inputs["input_ids"],
                     word_lists=word_lists,
@@ -293,9 +300,11 @@ def make_demo(asr_model, processor, aligner_model=None):
                 timestamps = None
                 print(f"Forced alignment failed: {e}")
 
-        audio_duration = len(wav) / sr
         metrics = (
-            f"Inference time: {inference_time:.2f}s | " f"Audio duration: {audio_duration:.2f}s | " f"RTF: {inference_time / max(audio_duration, 0.1):.3f}"
+            f"Inference time: {result['inference_time_s']:.2f}s | "
+            f"TTFT: {result['ttft_s'] * 1000:.0f}ms | "
+            f"Audio duration: {result['audio_duration_s']:.2f}s | "
+            f"RTF: {result['rtf']:.3f}"
         )
 
         ts_update = gr.update(value=timestamps, visible=True) if timestamps else gr.update(value=None, visible=False)
@@ -324,6 +333,7 @@ This demo uses OpenVINO for accelerated inference on CPU, GPU, or NPU.
 
 **Features:**
 - Multi-language ASR (Chinese, English, Japanese, Korean, and 52+ more languages)
+- Optional context (names, product names, domain terms) to improve recognition
 {timestamps_note}- Hardware acceleration via OpenVINO
 """)
 
@@ -341,6 +351,11 @@ This demo uses OpenVINO for accelerated inference on CPU, GPU, or NPU.
                     value="Auto",
                     interactive=True,
                 )
+                context_in = gr.Textbox(
+                    label="Context (optional): names or terms that occur in the audio",
+                    placeholder="e.g. Kubernetes, Grafana, Dr. Okonkwo",
+                    lines=2,
+                )
                 btn = gr.Button("Transcribe", variant="primary", size="lg")
 
             with gr.Column(scale=3):
@@ -350,8 +365,8 @@ This demo uses OpenVINO for accelerated inference on CPU, GPU, or NPU.
 
         out_ts_html = gr.HTML(label="Word Timestamps", visible=False)
 
-        def _on_transcribe(audio_upload, lang_disp):
-            detected_language, transcription, ts_update, metrics = transcribe(audio_upload, lang_disp)
+        def _on_transcribe(audio_upload, lang_disp, context):
+            detected_language, transcription, ts_update, metrics = transcribe(audio_upload, lang_disp, context)
             # Render timestamp visualization (audio slices per word) when available.
             if ts_update.get("visible") and ts_update.get("value"):
                 html = _make_timestamp_html(audio_upload, ts_update["value"])
@@ -362,7 +377,7 @@ This demo uses OpenVINO for accelerated inference on CPU, GPU, or NPU.
 
         btn.click(
             _on_transcribe,
-            inputs=[audio_in, lang_in],
+            inputs=[audio_in, lang_in, context_in],
             outputs=[out_lang, out_text, out_metrics, out_ts_html],
         )
 

@@ -25,6 +25,8 @@ The tutorial consists of the following steps:
 - Install prerequisites
 - Convert model to OpenVINO intermediate representation (IR) format with Optimum Intel
 - Run Speech Recognition
+- Improve recognition with context (expected words passed with `prompt=`)
+- Evaluate accuracy and performance (Word Error Rate, Real-Time Factor, and Time to First Token)
 - Predict word-level timestamps with the forced aligner
 - Launch interactive demo
 
