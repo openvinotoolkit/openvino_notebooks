@@ -252,6 +252,37 @@
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
   },
+  "2499f992dbc1": {
+   "attempts": [
+    {
+     "action": "Filed an issue labeled for suspected transient failure; no notebook change because the fork ref is valid and pinning would not address the clone failure.",
+     "applied_learning": "Used the related-signature lesson to check current remote availability (git ls-remote showed the laya branch exists) before choosing issue over PR.",
+     "confidence": "medium",
+     "date": "2026-12-11",
+     "dead_ends": "Pinning the fork to a commit SHA: does not fix a clone failure; replacing the personal fork is out of scope without upstream support evidence; no existing issue or PR found.",
+     "lesson": "For pip git+https clone failures with 'could not read Username', run git ls-remote on the ref first; if it resolves and prior nights passed, file a suspected-transient issue; unverified whether the fork was briefly unavailable.",
+     "next_step": "Re-run the nightly; if it recurs, check whether the fork repo was temporarily private or rate limited, and consider pinning the commit SHA or moving the fork under an org.",
+     "nightly_run_id": 48681752633,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48681752633",
+     "outcome": "issue",
+     "prior_feedback": "Memory notes for 2cf1aafd78f0 and 64455aa6ca89 (dgpu runner network-looking failures, issues) show similar transient pattern; no maintainer feedback validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48710402468",
+     "root_cause": "pip git clone of github.com/xiangfuxwang/optimum-intel-dev.git@laya failed on the dgpu py3.11 runner with 'could not read Username' (GitHub's response to an unavailable or unauthenticated repo access); the branch laya still resolves to b8b312d, the commit that passed on cpu py3.11 and on the previous 3 nights, so the failure looks transient or fork-availability related.",
+     "self_assessment": "Supported: clone error in log, branch exists now, previous nights passed. Unverified: why the clone failed on the runner; no reproduction on the dgpu runner."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "dependency",
+   "exception_type": "CalledProcessError",
+   "first_seen": "2026-12-11",
+   "headline": "CalledProcessError: Command '['/__w/openvino_notebooks/openvino_notebooks/notebooks/laya-decision-models/.venv/bin/python', '-m', 'pip', 'install', '-q', 'git+https://github.com/xiangfuxwang/optimum-intel-dev.git@laya']' returned non-zero exit status 1.",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-11",
+   "notebooks": [
+    "notebooks/laya-decision-models/laya-decision-models.ipynb"
+   ]
+  },
   "26505d4cf1c3": {
    "attempts": [
     {
@@ -2055,6 +2086,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the 401 on the same repo in the current log.",
+     "confidence": "high",
+     "date": "2026-12-11",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 48681752633,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48681752633",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-10 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48710402468",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
+     "self_assessment": "Supported by the 401 HTTPStatusError on the same repo in the py3.11 log and the 4-night history; no fix attempted and none appropriate."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name.",
      "confidence": "high",
      "date": "2026-12-10",
@@ -2084,32 +2131,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47982216768",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs differ",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate"
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
-     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name instead of filing a duplicate.",
-     "confidence": "high",
-     "date": "2026-12-07",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking Request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 47722327890,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47722327890",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-06 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47744009327",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only the request ID differs.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b19fa76-5b1164e00db5b18572618fa5;df1fb7af-774b-4178-bca5-37e801567039) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt. Access to model fac\u2026",
-   "investigations": 14,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1b5c42-62d634e91de9c7a059a6af15;7e057a47-6568-41d6-8abc-5483a93fe04b) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
+   "investigations": 15,
    "kind": "error",
-   "last_seen": "2026-12-10",
+   "last_seen": "2026-12-11",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
