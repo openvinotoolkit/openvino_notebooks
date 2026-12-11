@@ -26,7 +26,11 @@ The tutorial consists of the following steps:
 - Convert model to OpenVINO intermediate representation (IR) format with Optimum Intel
 - Run Speech Recognition
 - Predict word-level timestamps with the forced aligner
+- Optimize the forced aligner
+- Predict word-level timestamps with OpenVINO GenAI (optional)
 - Launch interactive demo
+
+The OpenVINO GenAI step is optional and off by default. It installs a few GB of packages into a temporary virtual environment, downloads about 3.7 GB of source checkpoints (1.88 GB and 1.84 GB) to the Hugging Face cache, and exports two more models of about 0.9 GB each. The source downloads remain cached after the temporary environment is removed. Forced-alignment timestamps in OpenVINO GenAI are supported for 9 of the 11 languages of the model (Japanese and Korean segmentation is not implemented yet).
 
 ## Installation Instructions
 
