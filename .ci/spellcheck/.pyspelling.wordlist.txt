@@ -79,6 +79,7 @@ behaviour
 BEiT
 Belrose
 Benchmarking
+benchmarked
 benchmarking
 bernini
 bert
@@ -103,6 +104,7 @@ BLEU
 blockwise
 BMP
 boolean
+BoT
 bt
 builtins
 ByteDance
@@ -253,6 +255,7 @@ denormalization
 denormalized
 depainting
 deployable
+dequantized
 DepthAnything
 DepthAnythingV
 DEtection
@@ -350,6 +353,7 @@ facto
 fastcomposer
 FastComposer
 FastDraft
+FastReID
 FastSAM
 Fbank
 FC
@@ -396,6 +400,7 @@ gcc
 GEC
 GELAN
 GELU
+GeM
 Gemma
 gemma
 genai
@@ -651,6 +656,7 @@ macOS
 Magika
 Mahalanobis
 Mamou
+mAP
 Mapillary
 Markovian
 Martyniuk
@@ -755,6 +761,7 @@ NAS
 natively
 nb
 NCE
+NCHW
 Nemo
 NEOX
 NER
@@ -1078,6 +1085,7 @@ saliency
 sam
 SAMI
 SavedModel
+SBS
 scalability
 Scalable
 scalable
@@ -1101,6 +1109,7 @@ selfattention
 serializable
 sft
 SGD
+SHA
 ShapeNet
 ShareGPT
 Shazeer
