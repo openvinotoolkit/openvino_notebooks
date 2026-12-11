@@ -18,7 +18,7 @@ treon = "*"
 
 # Core ML (used by majority of notebooks)
 openvino = {version = "==2026.5.0"}
-openvino-telemetry = "==2025.2.0"
+openvino-telemetry = "==2026.5.1"
 numpy = ">=1.21.0"
 opencv-python = "*"
 matplotlib = ">=3.4"
