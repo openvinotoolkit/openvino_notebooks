@@ -13,4 +13,4 @@ notebooks/stable-diffusion-v3/stable-diffusion-v3.ipynb # diffusers from git
 notebooks/llm-rag-langchain/llm-rag-langchain-genai.ipynb # nncf@https://github.com/openvinotoolkit/nncf/tree/release_v280
 notebooks/qwen3.8-mtp/qwen3.8-mtp.ipynb # openvino-genai wheels from PR CI artifacts
 notebooks/qwen-image-2.1/qwen-image-2.1.ipynb # openvino-genai wheels from merged CI artifacts
-notebooks/rldx/rldx1.ipynb # manual guide, no %pip install cells; dependencies come from setup.sh
+notebooks/rldx/rldx.ipynb # manual guide, no %pip install cells; dependencies come from setup.sh

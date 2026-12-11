@@ -340,7 +340,7 @@ def main() -> None:
     ap.add_argument("--model", default=DEFAULT_MODEL, help="Local checkpoint directory")
     ap.add_argument("--ir-dir", default=str(HERE / "ov_ir"), help="Directory for rldx.xml, rldx.bin, meta.json")
     ap.add_argument("--export", action="store_true", help="Export to OpenVINO IR")
-    ap.add_argument("--device", default="GPU", help="OpenVINO device (GPU, CPU)")
+    ap.add_argument("--device", default="CPU", help="OpenVINO device (GPU, CPU)")
     ap.add_argument("--precision", default="f16", choices=["f16", "f32"], help="INFERENCE_PRECISION_HINT")
     ap.add_argument("--instruction", default=DEFAULT_INSTRUCTION, help="Language instruction")
     ap.add_argument("--seed", type=int, default=0, help="RNG seed for synthetic observation and diffusion noise")
