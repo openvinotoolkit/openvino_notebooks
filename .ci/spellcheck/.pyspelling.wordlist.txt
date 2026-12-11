@@ -797,6 +797,7 @@ num
 numerics
 numpy
 NumPy
+nuScenes
 NVLabs
 OASST
 OBB
@@ -929,6 +930,7 @@ PnP
 Pointilism
 pointillistic
 PointNet
+PointPainting
 PointPillar
 PointPillars
 pos
