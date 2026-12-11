@@ -600,7 +600,9 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
     import cv2
     import numpy as np
 
-    if len(result.shape) != 2 and result.shape[0] != 1:
+    if result.ndim == 3 and result.shape[0] == 1:
+        result = result.squeeze(0)
+    elif result.ndim != 2:
         raise ValueError(f"Expected result with shape (H,W) or (1,H,W), got result with shape {result.shape}")
 
     if len(np.unique(result)) > colormap.shape[0]:
@@ -609,8 +611,6 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
             "different output values. Please make sure to convert the network output to "
             "pixel values before calling this function."
         )
-    elif result.shape[0] == 1:
-        result = result.squeeze(0)
 
     result = result.astype(np.uint8)
 
