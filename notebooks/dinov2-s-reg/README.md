@@ -16,17 +16,19 @@ The notebook does the following:
    tokens + patch tokens and the wrapper drops the prefix — the representation DINOv2 uses for
    dense tasks (segmentation, correspondence, PCA).
 2. Converts it to **OpenVINO IR** at **FP32**, then optimizes the IR to **FP16** with OpenVINO
-   graph passes: split Q/K/V projections, approximate-form GELU and native half-precision compute
-   (an FP16 graph with zero Convert nodes).
+   graph passes (each toggled by its own flag in the configuration cell): split Q/K/V
+   projections, tanh-approximation GELU and native half-precision compute (an FP16 graph with
+   zero Convert nodes).
 3. Quantizes the FP16 IR to **INT8** with **NNCF post-training quantization (PTQ)** — 128 COCO
    images (the `coco128` subset other notebooks of this repository use) are downloaded
    into `data/` and calibrate the quantizers (MIXED preset, transformer-aware, target device
    following the selected device). A **weights-only INT8** variant (`nncf.compress_weights`, no
    calibration data) is built alongside it for comparison.
 4. Runs inference on the selected device (any OpenVINO device in the dropdown — Intel GPU by
-   default, CPU or NPU also supported; on NPU the FP32 IR is skipped, as that plugin has no f32
-   inference precision) and visualizes the dense features as **PCA-RGB**, **KMeans segmentation**
-   and a per-patch **cosine-similarity** map against the PyTorch reference.
+   default; GPU and CPU are the tested paths; the notebook also handles NPU, where the FP32 IR
+   is skipped as that plugin has no f32 inference precision) and visualizes the dense features
+   as **PCA-RGB**, **KMeans segmentation** and a per-patch **cosine-similarity** map against the
+   PyTorch reference.
 5. Evaluates each precision with **cosine similarity, MSE and MAE**, plus a median-latency
    benchmark per engine (PyTorch on CPU and, with an XPU build of torch, on the Intel GPU).
 
@@ -38,17 +40,23 @@ Hub.
 
 ## Notebook Contents
 
-- Install the dependencies into the active kernel with a single `%pip` cell (CPU wheels by
-  default; a commented variant installs the XPU build of torch for the Intel GPU).
+- Create a notebook-specific virtual environment (`.venv`) with `setup_notebook_venv()` and
+  install the dependencies into it with a single `%pip` cell (CPU wheels by default; a commented
+  variant installs the XPU build of torch for the Intel GPU).
 - Download the DINOv2 ViT-S/14-with-registers weights into `model/`, then build the inline
   architecture with the register tokens (the fused QKV matrix is the concatenation of the
-  separate query/key/value matrices — exact, bit for bit), the dense-feature wrapper and the
-  preprocessing transform of the original model (resize → center-crop → normalize).
+  separate query/key/value matrices — exact, bit for bit), checked once against
+  `transformers.Dinov2WithRegistersModel` on the same weights, and wrap it for the dense-feature
+  output and the preprocessing transform of the original model (resize → center-crop →
+  normalize).
 - Download the sample image into `data/`.
 - Compute the PyTorch dense-feature reference.
 - Convert to OpenVINO IR at FP32, apply the OpenVINO graph passes for the FP16 IR, and quantize to
   INT8 (PTQ and weights-only) with NNCF — all under `model/`, each folder with a `manifest.json`
-  recording versions, passes and file hashes.
+  recording the effective recipe (pass flags, source-IR hash, NNCF target, calibration source),
+  the versions and the hashes of both the `.xml` and the `.bin`. A cached IR is reused only
+  while its recipe and hashes still match, so changing a flag or a quantization setting
+  rebuilds it instead of silently reusing the old graph.
 - Select a device with a dropdown (Intel GPU if present, else CPU, with an automatic fallback if
   the GPU driver aborts device enumeration) and run each precision on the same input.
 - Report cosine similarity, MSE and MAE against the PyTorch reference.
@@ -81,15 +89,18 @@ folder of images per class).
 
 The notebook was validated end-to-end (Run All from a fresh clone with empty caches) on
 Ubuntu 24.04, Python 3.12, OpenVINO 2026.4.1, NNCF 3.4.0 and torch 2.14 (XPU build) on an
-Intel Arc B390 GPU, with the CPU path also exercised. The install cell declares the dependency
-ranges (`openvino>=2025.1,<2027`, `nncf>=2.13,<4`, `torch>=2.4,<3`); the lower bounds are
-compatibility floors, and the versions listed above are the ones actually tested.
+Intel Arc B390 GPU, with the CPU path also exercised (NPU is handled in the code but not
+physically tested). The install cell declares the dependency ranges
+(`openvino>=2025.1,<2027`, `nncf>=2.13,<4`, `torch>=2.4,<3`, `transformers>=4.48,<5`); the lower
+bounds are compatibility floors, and the versions listed above are the ones actually tested.
 
 ## Installation Instructions
 
 This is a self-contained example. It is recommended to run the notebook in a virtual environment,
-it only needs a Jupyter server to start; the first code cell installs the dependencies into the
-active kernel with `%pip`. For general environment setup, please refer to
+it only needs a Jupyter server to start; the first code cell fetches the shared helper files and
+creates a notebook-specific virtual environment (`.venv`) with `setup_notebook_venv()`, and the
+`%pip` cell below it installs the dependencies there. For general environment setup, please refer
+to
 [Installation Guide](https://github.com/openvinotoolkit/openvino_notebooks/blob/latest/README.md#-installation-guide).
 
 The [`facebook/dinov2-with-registers-small`](https://huggingface.co/facebook/dinov2-with-registers-small)
@@ -99,4 +110,4 @@ The inline architecture code in the notebook is ported from
 [DINOv2](https://github.com/facebookresearch/dinov2) (Apache-2.0); both the code and the weights
 are Apache-2.0 and recorded in `licensing/third-party-programs.txt`.
 
-<img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/dinov2sreg/README.md" />
+<img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/dinov2-s-reg/README.md" />

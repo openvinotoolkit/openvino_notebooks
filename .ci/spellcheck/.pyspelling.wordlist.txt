@@ -1212,6 +1212,7 @@ SwinV
 sym
 TartanAir
 TaskManager
+tanh
 tbb
 teleoperation
 Tencent
