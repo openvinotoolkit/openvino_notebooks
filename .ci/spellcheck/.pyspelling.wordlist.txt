@@ -78,6 +78,7 @@ bboxes
 behaviour
 BEiT
 Belrose
+benchmarked
 Benchmarking
 benchmarked
 benchmarking
@@ -103,8 +104,10 @@ BLACKBOX
 BLEU
 blockwise
 BMP
+BN
 boolean
 BoT
+botsort
 bt
 builtins
 ByteDance
@@ -134,6 +137,7 @@ ChromaDB
 CHW
 Cifar
 CIN
+CityPersons
 cityscape
 Cityscapes
 Civitai
@@ -194,6 +198,7 @@ cpp
 cpu
 CPUs
 CRNN
+CrowdHuman
 CSV
 CTC
 CTM
@@ -344,6 +349,7 @@ enum
 ErnieImageTransformer
 espeak
 et
+ETHZ
 Evol
 EVS
 eXplainable
@@ -407,6 +413,7 @@ genai
 genAI
 GenerationConfig
 GenerationMixin
+GFLOP
 GGUF
 Girshick
 Gitee
@@ -1048,6 +1055,7 @@ Resampler
 rescale
 rescaling
 Rescaling
+ResNeSt
 ResNet
 resnet
 RetinaFace
@@ -1246,6 +1254,7 @@ TorchScript
 torchvision
 TorchVision
 tput
+transcoded
 transformative
 TRansformers
 TrigFlow
@@ -1307,6 +1316,7 @@ Vec
 vec
 VectorStore
 VegaRT
+vendored
 verovio
 videpth
 ViFM
@@ -1351,6 +1361,7 @@ VQVAE
 VRAM
 VTI
 walkthrough
+warmup
 Wav
 wav
 waveform
