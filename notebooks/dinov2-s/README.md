@@ -34,8 +34,9 @@ Hub.
 
 ## Notebook Contents
 
-- Install the dependencies into the active kernel with a single `%pip` cell (CPU wheels by
-  default; a commented variant installs the XPU build of torch for the Intel GPU).
+- Set up a notebook-specific virtual environment in `.venv` (the repository's standard
+  `setup_notebook_venv()` bootstrap) and install the dependencies with a single `%pip` cell
+  (CPU wheels by default; a commented variant installs the XPU build of torch for the Intel GPU).
 - Download the DINOv2 ViT-S/14 weights into `model/`, then build the dense-feature wrapper and the
   preprocessing transform of the original model (resize → center-crop → normalize).
 - Download the sample image into `data/`.
@@ -82,8 +83,9 @@ compatibility floors, and the versions listed above are the ones actually tested
 ## Installation Instructions
 
 This is a self-contained example. It is recommended to run the notebook in a virtual environment,
-it only needs a Jupyter server to start; the first code cell installs the dependencies into the
-active kernel with `%pip`. For general environment setup, please refer to
+it only needs a Jupyter server to start; the first code cell creates a notebook-specific virtual
+environment in `.venv` and the `%pip` cell installs the dependencies into it. For general
+environment setup, please refer to
 [Installation Guide](https://github.com/openvinotoolkit/openvino_notebooks/blob/latest/README.md#-installation-guide).
 
 The [`facebook/dinov2-small`](https://huggingface.co/facebook/dinov2-small) repository on the
