@@ -1566,6 +1566,61 @@
     "notebooks/meter-reader/meter-reader.ipynb"
    ]
   },
+  "a76bed7678d4": {
+   "attempts": [
+    {
+     "action": "Filed an issue for maintainers to inspect Windows runner logs; no code change.",
+     "applied_learning": "Used the prior lesson to check the step timeline first, which showed the failure at the treon step with no step conclusion, unlike prior install-step failures.",
+     "confidence": "medium",
+     "date": "2026-12-12",
+     "dead_ends": "No notebook, install, or earlier step failed (steps 1-16 succeeded); the job logs returned 404 or were filtered, so no step-level error was obtained; no existing issue found by search.",
+     "lesson": "For job_failed_before_tests across all Windows jobs, query list_workflow_jobs step timelines first: an in_progress treon step with null conclusion points to runner termination, not notebook code; needs job logs/runner events to confirm.",
+     "next_step": "Maintainer: open Windows job logs and runner pod events for the aks-win-16-cores-32gb-full pool around 2026-12-12 01:20-01:50 UTC; check eviction, node pressure or hosted-runner outage; rerun Windows jobs.",
+     "nightly_run_id": 48905922354,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48905922354",
+     "outcome": "issue",
+     "prior_feedback": "none available: no earlier note for this signature; memory notes on other Windows job_failed_before_tests signatures (be39ef793842, c568b13c5b64, 97b53fa0ebd2) were step-specific and do not match.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48924611126",
+     "root_cause": "18 of 20 Windows build_treon jobs (py3.11-3.14, 5 batches) were terminated after about 43-74 minutes during the Analysing with treon step (step 17 left in_progress, no conclusion), so 359 pairs never ran; looks like runner-level termination or lost runner, but job logs were not accessible so cause is unknown.",
+     "self_assessment": "Supported: 18 of 20 Windows jobs share the same step state and previous nights passed 323 pairs. Unverified: actual termination reason since logs were inaccessible. No fix was safe."
+    }
+   ],
+   "category": "infra",
+   "error_class": "job_failed_before_tests",
+   "exception_type": "",
+   "first_seen": "2026-12-12",
+   "headline": "job_failed_before_tests",
+   "investigations": 1,
+   "kind": "infra",
+   "last_seen": "2026-12-12",
+   "notebooks": [
+    "notebooks/3D-pose-estimation-webcam/3D-pose-estimation.ipynb",
+    "notebooks/3D-segmentation-point-clouds/3D-segmentation-point-clouds.ipynb",
+    "notebooks/action-recognition-webcam/action-recognition-webcam.ipynb",
+    "notebooks/async-api/async-api.ipynb",
+    "notebooks/auto-device/auto-device.ipynb",
+    "notebooks/bernini-r-image-video/bernini-r-image-video.ipynb",
+    "notebooks/cosyvoice3-tts/cosyvoice3-tts.ipynb",
+    "notebooks/ct-segmentation-quantize/ct-segmentation-quantize-nncf.ipynb",
+    "notebooks/darkir-image-restoration/darkir-image-restoration.ipynb",
+    "notebooks/deepseek-r1/deepseek-r1.ipynb",
+    "notebooks/depth-anything/depth-anything.ipynb",
+    "notebooks/detectron2-to-openvino/detectron2-to-openvino.ipynb",
+    "notebooks/ernie-image/ernie-image.ipynb",
+    "notebooks/florence2/florence2.ipynb",
+    "notebooks/flux-fill/flux-fill.ipynb",
+    "notebooks/flux.1-image-generation/flux.1-image-generation.ipynb",
+    "notebooks/flux.2-klein/flux.2-klein.ipynb",
+    "notebooks/freevc-voice-conversion/freevc-voice-conversion.ipynb",
+    "notebooks/funasr-nano/funasr-nano.ipynb",
+    "notebooks/gdrnpp-full-pipeline/gdrnpp-full-pipeline.ipynb",
+    "notebooks/gemma4/gemma4.ipynb",
+    "notebooks/glm-ocr/glm-ocr.ipynb",
+    "notebooks/granite-4.0/granite-4.0.ipynb",
+    "notebooks/grounded-segment-anything/grounded-segment-anything.ipynb",
+    "notebooks/handwritten-ocr/handwritten-ocr.ipynb"
+   ]
+  },
   "aa6b1a3c5a95": {
    "attempts": [
     {
@@ -2086,6 +2141,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed 401 on the same repo in the py3.11 log header and group evidence.",
+     "confidence": "high",
+     "date": "2026-12-12",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to issue 3879 by repository name while it is open; ends if access is granted or the notebook is skipped. Issue 3879 text only lists igpu so maintainers should be told CPU configs also fail.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook on CPU configs; masking request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 48905922354,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48905922354",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-11 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48924611126",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 6 CPU Ubuntu configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs differ.",
+     "self_assessment": "Supported by the 401 on the same repo in the current log and the 4-night history; note issue 3879 names only the igpu config while failures now span 6 CPU configs. No fix attempted and none appropriate."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the 401 on the same repo in the current log.",
      "confidence": "high",
      "date": "2026-12-11",
@@ -2115,32 +2186,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48464212353",
      "root_cause": "snapshot_download of the gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
      "self_assessment": "Supported by the 401 GatedRepoError on the same repo and the 4-night history; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change",
-     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name",
-     "confidence": "high",
-     "date": "2026-12-08",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking request IDs in report normalization would stop new signatures",
-     "nightly_run_id": 47953339280,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47953339280",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-07 reached the same none outcome; issue 3879 still open, nothing validated",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/47982216768",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs differ",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and 4-night history; no fix attempted and none appropriate"
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1b5c42-62d634e91de9c7a059a6af15;7e057a47-6568-41d6-8abc-5483a93fe04b) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
-   "investigations": 15,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1c9efa-750bd0d878480a965ee8dd54;9fb4db30-d2a0-42f3-a255-20a13f99a7df) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
+   "investigations": 16,
    "kind": "error",
-   "last_seen": "2026-12-11",
+   "last_seen": "2026-12-12",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
