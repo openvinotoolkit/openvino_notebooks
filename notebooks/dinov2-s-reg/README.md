@@ -87,12 +87,11 @@ folder of images per class).
 
 ## Tested Environment
 
-The notebook was validated end-to-end (Run All from a fresh clone with empty caches) on
-Ubuntu 24.04, Python 3.12, OpenVINO 2026.4.1, NNCF 3.4.0 and torch 2.14 (XPU build) on an
-Intel Arc B390 GPU, with the CPU path also exercised (NPU is handled in the code but not
-physically tested). The install cell declares the dependency ranges
-(`openvino>=2025.1,<2027`, `nncf>=2.13,<4`, `torch>=2.4,<3`, `transformers>=4.48,<5`); the lower
-bounds are compatibility floors, and the versions listed above are the ones actually tested.
+The notebook was validated end-to-end (Run All from a fresh clone with empty caches,
+2026-12-12) on Ubuntu 24.04, Python 3.12, OpenVINO 2026.5.1, NNCF 3.5.0,
+transformers 4.57.6 and torch 2.15 (CPU wheels by default; the XPU build was also
+exercised for the `torch (xpu, fp32)` latency row) on an Intel Arc B390 GPU, with the
+CPU path also exercised.
 
 ## Installation Instructions
 
