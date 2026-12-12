@@ -80,6 +80,7 @@ BEiT
 Belrose
 benchmarked
 Benchmarking
+benchmarked
 benchmarking
 bernini
 bert
@@ -259,6 +260,7 @@ denormalization
 denormalized
 depainting
 deployable
+dequantized
 DepthAnything
 DepthAnythingV
 DEtection
@@ -766,6 +768,7 @@ NAS
 natively
 nb
 NCE
+NCHW
 Nemo
 NEOX
 NER
