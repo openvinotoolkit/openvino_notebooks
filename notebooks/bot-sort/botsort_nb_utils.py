@@ -436,7 +436,10 @@ def ov_runner(core, xml, device: str = "GPU", **props) -> Callable[[np.ndarray],
         req.infer({0: x})
         return req.get_output_tensor(0).data.copy()
 
-    run.exec_precision = cm.get_property("INFERENCE_PRECISION_HINT").get_type_name()
+    try:
+        run.exec_precision = cm.get_property("INFERENCE_PRECISION_HINT").get_type_name()
+    except RuntimeError:  # not queryable on some plugins (e.g. the AUTO device)
+        run.exec_precision = "unknown"
     run.desc = f"ov-{device}-{Path(xml).parent.name}-exec{run.exec_precision}"
     return run
 
@@ -746,7 +749,7 @@ def accuracy_control_validation(reid_run: Callable, cfg: dict, seqs=("MOT17-09-F
             gt = mm.io.loadtxt(str(gt_dir / f"{seq['name']}.txt"), fmt="mot15-2D", min_confidence=1)
             gt = gt[gt.index.get_level_values(0) <= len(seq["frames"])]
             _cols = ["FrameId", "Id", "X", "Y", "Width", "Height", "Confidence", "ClassId", "Visibility", "unused"]
-            ts = pd.DataFrame([[f, i, *b, 1, -1, -1, -1] for f, t in enumerate(rows, 1) for i, b, _ in t],
+            ts = pd.DataFrame([[f, i, *b, 1, -1, -1, -1] for f, i, b, _ in rows],
                               columns=_cols).set_index(["FrameId", "Id"])
             accs.append(mm.utils.compare_to_groundtruth(gt, ts, "iou", distth=0.5))
         mota = 100 * float(mm.metrics.create().compute_many(accs, metrics=["mota"], generate_overall=True).loc["OVERALL", "mota"])
