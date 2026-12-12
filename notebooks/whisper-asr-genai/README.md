@@ -26,6 +26,7 @@ The tutorial consists of the following steps:
 ## Installation Instructions
 
 This example requires `ffmpeg` to be installed. All other required dependencies will be installed by the notebook itself.</br>
+The notebook installs OpenVINO, OpenVINO Tokenizers, and OpenVINO GenAI >= 2026.5.0 along with Optimum Intel >= 2.3.0, which include the Whisper NPU inference fix.
 We recommend running the notebook in a virtual environment. You only need a Jupyter server to start.
 For details, please refer to [Installation Guide](../../README.md).
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/whisper-asr-genai/README.md" />

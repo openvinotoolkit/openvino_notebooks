@@ -1,4 +1,5 @@
 import argparse
+import ast
 import re
 from pathlib import Path
 import nbformat
@@ -70,9 +71,18 @@ def remove_ov_install(cell):
         return True
 
     lines = cell["source"].replace("pip_install(", "pip_install( ").split("\n")
+    in_pip_helper = False
+    in_pip_magic = False
     for line in lines:
+        stripped = line.strip()
+        in_pip_helper = in_pip_helper or stripped.startswith("pip_install(")
+        in_pip_magic = in_pip_magic or stripped.startswith(("%pip install ", "%pip uninstall "))
+        is_install = in_pip_helper or in_pip_magic
+        in_pip_helper = in_pip_helper and not stripped.endswith(")")
+        in_pip_magic = in_pip_magic and stripped.endswith("\\")
         if "openvino" in line:
-            if "optimum-cli" in line or line.startswith("#") or "-openvino" in line:
+            # A %pip cell may also contain imports. Only package specs should be stripped.
+            if stripped.startswith(("import ", "from ")) or "optimum-cli" in line or line.startswith("#") or "-openvino" in line:
                 updated_lines.append(line)
                 continue
             updated_line_content = []
@@ -99,7 +109,8 @@ def remove_ov_install(cell):
                     if part.endswith(")"):
                         updated_line_content.append(")")
                     continue
-                if "openvino>" in part or "openvino=" in part or "openvino" == part:
+                requirement = part.rstrip(",)").strip("\"'")
+                if is_install and re.match(r"^openvino(?:$|[<>=!~]|\[)", requirement):
                     if part.endswith(")"):
                         updated_line_content.append(")")
                     package_found = True
@@ -122,6 +133,29 @@ def remove_ov_install(cell):
                 updated_lines.append(line)
         else:
             updated_lines.append(line)
+    call_start = None
+    for index, line in enumerate(updated_lines):
+        if line.lstrip().startswith("pip_install("):
+            call_start = index
+        elif call_start is not None and line.strip() == ")":
+            call_lines = updated_lines[call_start : index + 1]
+            if any("openvino" in part for part in call_lines if part.lstrip().startswith("#") or "\n#" in part):
+                indent = call_lines[0][: len(call_lines[0]) - len(call_lines[0].lstrip())]
+                call_source = "\n".join(part[len(indent) :] if part.startswith(indent) else part for part in call_lines)
+                call = ast.parse(call_source).body[0].value
+                if not call.keywords and all(isinstance(arg, ast.Constant) and isinstance(arg.value, str) for arg in call.args):
+                    option_value = False
+                    has_requirement = False
+                    for arg in call.args:
+                        if option_value:
+                            option_value = False
+                        elif arg.value in ("--extra-index-url", "--index-url", "--find-links", "-i", "-f"):
+                            option_value = True
+                        elif not arg.value.startswith("-"):
+                            has_requirement = True
+                    if not has_requirement and not option_value:
+                        updated_lines[call_start : index + 1] = [indent + "pass" if indent else ""] + [""] * (len(call_lines) - 1)
+            call_start = None
     cell["source"] = "\n".join(updated_lines)
 
 
@@ -139,12 +173,15 @@ def patch_notebooks(notebooks_dir, test_device="", skip_ov_install=False):
 
     :param notebooks_dir: Directory that contains the notebook subdirectories.
                           For example: openvino_notebooks/notebooks
+    :param skip_ov_install: Strip explicit OpenVINO package install and uninstall requirements when CI supplies the packages.
     """
 
     nb_convert_config = Config()
     nb_convert_config.NotebookExporter.preprocessors = ["nbconvert.preprocessors.ClearOutputPreprocessor"]
     output_remover = nbconvert.NotebookExporter(nb_convert_config)
     for notebookfile in Path(notebooks_dir).glob("**/*.ipynb"):
+        if ".venv" in notebookfile.parts:
+            continue
         if not str(notebookfile.name).startswith("test_") and notebookfile.name not in EXCLUDED_NOTEBOOKS:
             nb = nbformat.read(notebookfile, as_version=nbformat.NO_CONVERT)
             found = False
@@ -180,7 +217,7 @@ def patch_notebooks(notebooks_dir, test_device="", skip_ov_install=False):
                             raise ValueError(f"Processing {notebookfile} failed: {source_value} does not exist in cell")
                         cell["source"] = cell["source"].replace(source_value, target_value)
                         cell["source"] = "# Modified for testing\n" + cell["source"]
-                        print(f"Processed {notebookfile}: {source_value} -> {target_value}")
+                        print(f"Processed {notebookfile}: {source_value!a} -> {target_value!a}")
             if test_device and not device_found:
                 print(f"No device replacement found for {notebookfile}")
             if not found:
