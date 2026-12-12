@@ -243,7 +243,9 @@ def load_image(name: str, url: str = None):
         image = cv2.imdecode(array, cv2.IMREAD_COLOR)  # Match the cached image BGR format.
         if image is None:
             raise ValueError(f"Could not decode an image from {url}. The URL may not point to a valid image file.")
-        cv2.imwrite(name, image)
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(name, image):
+            raise OSError(f"Could not save image to {name}.")
     else:
         image = cv2.imread(name)
 

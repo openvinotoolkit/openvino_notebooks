@@ -45,3 +45,24 @@ def test_load_image_downloads_and_saves_valid_image(tmp_path, monkeypatch):
         image = load_image("img.png", "https://example.com/ok.png")
     assert image.shape == (4, 4, 3)
     assert (tmp_path / "img.png").exists()
+
+
+def test_load_image_caches_in_a_new_directory(tmp_path):
+    _, encoded = cv2.imencode(".png", np.zeros((4, 4, 3), dtype="uint8"))
+    destination = tmp_path / "new" / "img.png"
+    with patch(
+        "requests.get", return_value=make_response(200, encoded.tobytes())
+    ) as get:
+        load_image(str(destination), "https://example.com/ok.png")
+        load_image(str(destination), "https://example.com/ok.png")
+    assert destination.exists()
+    get.assert_called_once()
+
+
+def test_load_image_reports_a_failed_cache_write(tmp_path):
+    _, encoded = cv2.imencode(".png", np.zeros((4, 4, 3), dtype="uint8"))
+    destination = tmp_path / "img.png"
+    with patch("requests.get", return_value=make_response(200, encoded.tobytes())):
+        with patch("cv2.imwrite", return_value=False):
+            with pytest.raises(OSError, match="save image"):
+                load_image(str(destination), "https://example.com/ok.png")
