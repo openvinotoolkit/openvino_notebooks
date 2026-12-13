@@ -2110,6 +2110,37 @@
     "notebooks/qwen4/qwen4.ipynb"
    ]
   },
+  "eb740f69052d": {
+   "attempts": [
+    {
+     "action": "Filed issue labeled for transient network failure; no code change.",
+     "applied_learning": "Applied lesson to treat proxy DNS errors as suspected transient runner issues and correlate across jobs rather than patching notebooks.",
+     "confidence": "medium",
+     "date": "2026-12-13",
+     "dead_ends": "Retry wrapper in notebook not attempted: failure is runner-level and single occurrence; related issue 3991 is the same DNS failure on igpu deepseek-r1 but a different notebook and config.",
+     "lesson": "For ProxyError with NameResolutionError on the proxy host, treat as suspected transient and cross-link to open proxy-DNS issues (3991); applies until it recurs on multiple nights.",
+     "next_step": "Check next nightly; if DNS failures recur across GPU runners escalate to runner infrastructure owners; consider offline use of a preconverted model.",
+     "nightly_run_id": 49045993568,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49045993568",
+     "outcome": "issue",
+     "prior_feedback": "Memory note dc65495eeb67 (issue 3991, open): same proxy DNS failure on igpu deepseek-r1; no validated outcome yet.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49061457574",
+     "root_cause": "Hugging Face API call in convert_and_compress_model failed because the dgpu runner could not resolve proxy-dmz.intel.com (name resolution failure); new tonight, passed previous nights, so likely a runner DNS/proxy problem, not a notebook defect.",
+     "self_assessment": "Supported by NameResolutionError for proxy host in log and passing history; root cause on runner unverified, no runner logs available; no fix attempted."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "network",
+   "exception_type": "ProxyError",
+   "first_seen": "2026-12-13",
+   "headline": "ProxyError: (MaxRetryError('HTTPSConnectionPool(host=\\'huggingface.co\\', port=443): Max retries exceeded with url: /api/models/OpenVINO/Qwen3-0.6B-int4-ov (Caused by ProxyError(\\'Unable to connect to proxy\\', NameResolutionError(\"HTTPSConnection(host=\\'proxy-dmz.intel.com\\', port=912): Failed to re\u2026",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-13",
+   "notebooks": [
+    "notebooks/llm-chatbot/llm-chatbot-generate-api.ipynb"
+   ]
+  },
   "f30731155e82": {
    "attempts": [
     {
@@ -2141,6 +2172,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the repo name in the group evidence and 4-night history.",
+     "confidence": "high",
+     "date": "2026-12-13",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to issue 3879 by repository name while it is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook on all configs; issue text lists only igpu while all 10 configs now fail; masking request IDs in report normalization would stop new signatures.",
+     "nightly_run_id": 49045993568,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49045993568",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-12 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49061457574",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
+     "self_assessment": "Supported by 401 on the same repo and recurring 4-night history; no fix attempted and none appropriate; issue 3879 not updated by this workflow."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed 401 on the same repo in the py3.11 log header and group evidence.",
      "confidence": "high",
      "date": "2026-12-12",
@@ -2170,32 +2217,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48710402468",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
      "self_assessment": "Supported by the 401 HTTPStatusError on the same repo in the py3.11 log and the 4-night history; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
-     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name.",
-     "confidence": "high",
-     "date": "2026-12-10",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 48439786990,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48439786990",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-08 reached the same none outcome; issue 3879 still open, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48464212353",
-     "root_cause": "snapshot_download of the gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
-     "self_assessment": "Supported by the 401 GatedRepoError on the same repo and the 4-night history; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1c9efa-750bd0d878480a965ee8dd54;9fb4db30-d2a0-42f3-a255-20a13f99a7df) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
-   "investigations": 16,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1df364-7d77de8854bf1f53016cf7ce;4f26b01d-3d86-4ebf-8e1b-34e51a6838ee) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt. Access to model fac\u2026",
+   "investigations": 17,
    "kind": "error",
-   "last_seen": "2026-12-12",
+   "last_seen": "2026-12-13",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
