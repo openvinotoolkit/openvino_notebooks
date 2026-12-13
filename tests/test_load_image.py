@@ -8,8 +8,10 @@ import requests
 from utils.notebook_utils import load_image
 
 
-def make_response(status=200, content=b""):
+def make_response(status=200, content=b"", content_type="image/png"):
     response = MagicMock()
+    response.status_code = status
+    response.headers = {"Content-Type": content_type}
     response.content = content
     if status >= 400:
         response.raise_for_status.side_effect = requests.exceptions.HTTPError(f"{status} Client Error: Not Found for url: https://example.com")
@@ -26,9 +28,11 @@ def test_load_image_raises_on_http_error(tmp_path, monkeypatch):
 
 def test_load_image_raises_if_content_is_not_an_image(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    with patch("requests.get", return_value=make_response(200, b"<html>not an image</html>")):
-        with pytest.raises(ValueError, match="decode"):
+    with patch("requests.get", return_value=make_response(200, b"<html>not an image</html>", content_type="text/html")):
+        with pytest.raises(ValueError, match="decode") as exc_info:
             load_image("img.png", "https://example.com/page.html")
+    assert "200" in str(exc_info.value)
+    assert "text/html" in str(exc_info.value)
     assert not (tmp_path / "img.png").exists()
 
 
