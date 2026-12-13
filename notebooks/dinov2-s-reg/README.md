@@ -53,7 +53,7 @@ Hub.
 - Compute the PyTorch dense-feature reference.
 - Convert to OpenVINO IR at FP32, apply the OpenVINO graph passes for the FP16 IR, and quantize to
   INT8 (PTQ and weights-only) with NNCF — all under `model/`, each folder with a `manifest.json`
-  recording the effective recipe (pass flags, source-IR hash, NNCF target, calibration source),
+  recording the effective recipe (pass flags, source-IR hashes, NNCF target, calibration source),
   the versions and the hashes of both the `.xml` and the `.bin`. A cached IR is reused only
   while its recipe and hashes still match, so changing a flag or a quantization setting
   rebuilds it instead of silently reusing the old graph.
