@@ -28,12 +28,21 @@ def test_load_image_raises_on_http_error(tmp_path, monkeypatch):
 
 def test_load_image_raises_if_content_is_not_an_image(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
-    with patch("requests.get", return_value=make_response(200, b"<html>not an image</html>", content_type="text/html")):
+    with patch("requests.get", return_value=make_response(status=200, content=b"<html>not an image</html>", content_type="text/html")):
         with pytest.raises(ValueError, match="decode") as exc_info:
             load_image("img.png", "https://example.com/page.html")
-    assert "200" in str(exc_info.value)
-    assert "text/html" in str(exc_info.value)
+    assert "status_code=200" in str(exc_info.value)
+    assert "content_type='text/html'" in str(exc_info.value)
     assert not (tmp_path / "img.png").exists()
+
+
+def test_load_image_uses_unknown_when_content_type_is_empty(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with patch("requests.get", return_value=make_response(status=200, content=b"not an image", content_type="")):
+        with pytest.raises(ValueError, match="decode") as exc_info:
+            load_image("img.png", "https://example.com/empty-type")
+    assert "status_code=200" in str(exc_info.value)
+    assert "content_type='unknown'" in str(exc_info.value)
 
 
 def test_load_image_requires_url_when_file_is_missing(tmp_path, monkeypatch):

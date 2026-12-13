@@ -242,12 +242,12 @@ def load_image(name: str, url: str = None):
         array = np.asarray(bytearray(response.content), dtype="uint8")
         image = cv2.imdecode(array, cv2.IMREAD_COLOR)  # Match the cached image BGR format.
         if image is None:
-            status_code = response.status_code
-            content_type = response.headers.get("Content-Type", "unknown")
+            status_code = getattr(response, "status_code", "unknown")
+            content_type = (getattr(response, "headers", None) or {}).get("Content-Type") or "unknown"
             raise ValueError(
                 f"Could not decode an image from {url} "
-                f"(status_Code:{status_code}), "
-                f"(content:{content_type}). The URL may not point to a valid image file."
+                f"(status_code={status_code}, content_type={content_type!r}). "
+                "The URL may not point to a valid image file."
             )
         cv2.imwrite(name, image)
     else:
