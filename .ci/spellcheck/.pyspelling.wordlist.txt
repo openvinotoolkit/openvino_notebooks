@@ -354,6 +354,7 @@ FFN
 FIL
 finetuned
 finetuning
+Flickr
 FireRedTTS
 FLAC
 flac
@@ -1451,7 +1452,6 @@ preselect
 licence
 runnable
 conda
-Flickr
 MLPs
 PCA
 init
@@ -1477,3 +1477,9 @@ fbank
 RTTM
 UEM
 VGG
+ImageFolder
+KMeans
+LVD
+MSE
+Quantizes
+SmoothQuant

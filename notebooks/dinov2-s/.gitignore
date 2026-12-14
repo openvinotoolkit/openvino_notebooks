@@ -1,0 +1,7 @@
+# Downloaded by the notebook from utils/ at runtime.
+notebook_utils.py
+
+# Created by the notebook at runtime (weights, IRs, sample/calibration images, figures).
+model/
+data/
+output/
