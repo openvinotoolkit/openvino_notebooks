@@ -1,5 +1,61 @@
 [
   {
+    "title": "DINOv2 ViT-S/14 with registers → OpenVINO (FP32 / FP16 / INT8): step-by-step, end-to-end",
+    "path": "dinov2-s-reg/dinov2-s-reg.ipynb",
+    "imageUrl": "https://storage.openvinotoolkit.org/repositories/openvino_notebooks/data/data/image/coco.jpg",
+    "lastBranch": "2026.5",
+    "githubUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.5/notebooks/dinov2-s-reg/dinov2-s-reg.ipynb",
+    "models": [
+      "dinov2-with-registers-small",
+      "facebook/dinov2-with-registers-small"
+    ],
+    "tags": {
+      "categories": [
+        "Convert",
+        "Optimize",
+        "Model Demos"
+      ],
+      "libraries": [
+        "PyTorch",
+        "NNCF"
+      ],
+      "other": [
+        "DINOv2"
+      ],
+      "tasks": [
+        "Feature Extraction"
+      ]
+    }
+  },
+  {
+    "title": "DINOv2 ViT-S/14 → OpenVINO (FP32 / FP16 / INT8): step-by-step, end-to-end",
+    "path": "dinov2-s/dinov2-s.ipynb",
+    "imageUrl": "https://storage.openvinotoolkit.org/repositories/openvino_notebooks/data/data/image/coco.jpg",
+    "lastBranch": "2026.5",
+    "githubUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.5/notebooks/dinov2-s/dinov2-s.ipynb",
+    "models": [
+      "dinov2-small",
+      "facebook/dinov2-small"
+    ],
+    "tags": {
+      "categories": [
+        "Convert",
+        "Optimize",
+        "Model Demos"
+      ],
+      "libraries": [
+        "PyTorch",
+        "NNCF"
+      ],
+      "other": [
+        "DINOv2"
+      ],
+      "tasks": [
+        "Feature Extraction"
+      ]
+    }
+  },
+  {
     "title": "Automatic speech recognition using Distil-Whisper and OpenVINO",
     "path": "distil-whisper-asr/distil-whisper-asr.ipynb",
     "imageUrl": "https://github.com/openvinotoolkit/openvino_notebooks/assets/29454499/52c58b58-7730-48d2-803d-4af0b6115499",
