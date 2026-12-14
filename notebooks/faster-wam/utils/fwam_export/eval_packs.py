@@ -78,7 +78,9 @@ import ast
 import hashlib
 import json
 import os
-import subprocess
+
+# The local Python reference tool is invoked with an argument list and no shell.
+import subprocess  # nosec B404
 import sys
 import time
 from pathlib import Path
