@@ -652,6 +652,37 @@
     "notebooks/voxcpm2-tts/voxcpm2-tts.ipynb"
    ]
   },
+  "4ab9701127a9": {
+   "attempts": [
+    {
+     "action": "Filed an issue labeled for maintainers marking it as suspected transient; no code change.",
+     "applied_learning": "Applied lesson to separate network timeouts from resolver conflicts before choosing PR vs issue.",
+     "confidence": "medium",
+     "date": "2026-12-14",
+     "dead_ends": "Notebook pin changes cannot fix a network read timeout; other failure on previous night not investigated.",
+     "lesson": "For pip ReadTimeoutError on a single igpu config that passes on cpu, file a transient issue and check next night before any pin change; verify pip_helper has no retry.",
+     "next_step": "Check next nightly; if the timeout recurs on igpu runners investigate runner proxy access to storage.openvinotoolkit.org or add pip retry/timeout in the pip_helper.",
+     "nightly_run_id": 49185474930,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49185474930",
+     "outcome": "issue",
+     "prior_feedback": "none available for this signature; related dependency notes concern hash mismatches on dgpu runners.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49208710562",
+     "root_cause": "pip ReadTimeoutError downloading from storage.openvinotoolkit.org nightly wheel index on igpu py3.11 job; openvino stayed at 2026.5.1 and the same notebook passed on cpu py3.11 with nightly packages; transient network/proxy failure.",
+     "self_assessment": "Timeout trace is explicit; recurrence unknown because new tonight; the previous-night failure on the same config was a different error and was not examined."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "dependency",
+   "exception_type": "CalledProcessError",
+   "first_seen": "2026-12-14",
+   "headline": "CalledProcessError: Command '['/__w/openvino_notebooks/openvino_notebooks/notebooks/qwen4/.venv/bin/python', '-m', 'pip', 'install', '-q', '--pre', 'openvino>=2027.0.0.dev20261202', 'openvino-tokenizers>=2027.0.0.0.dev20261202', 'openvino-genai>=2027.0.0.0.dev20261202', '--extra-index-url', 'https:\u2026",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-14",
+   "notebooks": [
+    "notebooks/qwen4/qwen4.ipynb"
+   ]
+  },
   "4c5e06c97fec": {
    "attempts": [
     {
@@ -1924,6 +1955,37 @@
     "notebooks/gdrnpp-full-pipeline/gdrnpp-full-pipeline.ipynb"
    ]
   },
+  "d0b659587a34": {
+   "attempts": [
+    {
+     "action": "Draft PR raising ipython lower bound to 8.15.0 in requirements.txt after bisecting transform_cell on Python 3.12 (8.13.2 fails, 8.15.0 works).",
+     "applied_learning": "Applied the requirements.txt lower-bound approach from the earlier ipywidgets note and verified with a local transform check.",
+     "confidence": "medium",
+     "date": "2026-12-14",
+     "dead_ends": "Notebook edit of the cell rejected as the cause is the shared environment; could not run Windows py3.13 locally so exact pip backtracking cause is unverified.",
+     "lesson": "When a SyntaxError on IPython magic syntax appears on one config, compare ipython versions in the env diff first and bisect TransformerManager.transform_cell; applies while requirements.txt has an old ipython floor; Windows py3.13 resolution unverified.",
+     "next_step": "If it recurs after merge, check why pip on Windows py3.13 chose ipython 7.34.0 (older ipykernel or constraint) and inspect the install log.",
+     "nightly_run_id": 49185474930,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49185474930",
+     "outcome": "pr",
+     "prior_feedback": "none available for this signature; related memory 698affd5ea98 used a requirements.txt lower bound fix, outcome unvalidated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49208710562",
+     "root_cause": "Windows py3.13 job resolved ipython 7.34.0 (requirements.txt only has ipython>=7.16.3); that version cannot transform 'x = ! cmd' shell-capture syntax on Python 3.13 so the cell raises SyntaxError; py3.11 job with ipython 9.19.1 passes.",
+     "self_assessment": "Supported by package diff (ipython 7.34.0 vs 9.19.1) and a local Python 3.12 bisect of the transformer; not reproduced on Windows py3.13 and notebook not executed end to end."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "other",
+   "exception_type": "SyntaxError",
+   "first_seen": "2026-12-14",
+   "headline": "SyntaxError: invalid syntax",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-14",
+   "notebooks": [
+    "notebooks/pytorch-post-training-quantization-nncf/pytorch-post-training-quantization-nncf.ipynb"
+   ]
+  },
   "d58898027fa5": {
    "attempts": [
     {
@@ -2172,6 +2234,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the repo name in the group evidence.",
+     "confidence": "high",
+     "date": "2026-12-14",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to issue 3879 by repository name while it is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook on all configs; issue text lists only igpu while all 10 configs fail.",
+     "nightly_run_id": 49185474930,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49185474930",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-13 reached the same none outcome; issue 3879 open with no updates since 2026-11-17, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49208710562",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
+     "self_assessment": "Supported by 401 on the same repo and a 4-night recurring history; no fix attempted and none appropriate."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the repo name in the group evidence and 4-night history.",
      "confidence": "high",
      "date": "2026-12-13",
@@ -2201,32 +2279,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48924611126",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 6 CPU Ubuntu configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs differ.",
      "self_assessment": "Supported by the 401 on the same repo in the current log and the 4-night history; note issue 3879 names only the igpu config while failures now span 6 CPU configs. No fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
-     "applied_learning": "Applied the memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the 401 on the same repo in the current log.",
-     "confidence": "high",
-     "date": "2026-12-11",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to the tracked issue by repository name while issue 3879 is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook; masking request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 48681752633,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48681752633",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-10 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48710402468",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
-     "self_assessment": "Supported by the 401 HTTPStatusError on the same repo in the py3.11 log and the 4-night history; no fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1df364-7d77de8854bf1f53016cf7ce;4f26b01d-3d86-4ebf-8e1b-34e51a6838ee) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/assets/mhr_model.pt. Access to model fac\u2026",
-   "investigations": 17,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1f455d-0b4fb7ea2bf8233d28852cde;38d6c60d-fa00-466c-900d-a50ce6af368f) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
+   "investigations": 18,
    "kind": "error",
-   "last_seen": "2026-12-13",
+   "last_seen": "2026-12-14",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
