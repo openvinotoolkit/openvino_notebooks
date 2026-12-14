@@ -315,6 +315,63 @@
     }
   },
   {
+    "title": "Convert and Optimize BoT-SORT multi-object tracking with OpenVINO™",
+    "path": "bot-sort/bot-sort.ipynb",
+    "imageUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/bot-sort/bot-sort.gif?raw=true",
+    "lastBranch": "2026.3",
+    "githubUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/bot-sort/bot-sort.ipynb",
+    "models": [],
+    "tags": {
+      "categories": [
+        "Model Demos"
+      ],
+      "other": [
+        "Tracking"
+      ],
+      "tasks": [
+        "Object Detection"
+      ]
+    }
+  },
+  {
+    "title": "Convert and Optimize ByteTrack (YOLOX-X + BYTETracker) multi-object tracking with OpenVINO™",
+    "path": "byte-track/byte-track.ipynb",
+    "imageUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/latest/notebooks/byte-track/byte-track.gif?raw=true",
+    "lastBranch": "2026.3",
+    "githubUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/byte-track/byte-track.ipynb",
+    "models": [],
+    "tags": {
+      "categories": [
+        "Model Demos"
+      ],
+      "other": [
+        "Tracking"
+      ],
+      "tasks": [
+        "Object Detection"
+      ]
+    }
+  },
+  {
+    "title": "Convert and Optimize FastReID person re-identification with OpenVINO™",
+    "path": "fast-reid/fast-reid.ipynb",
+    "imageUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/fast-reid/fast-reid.png?raw=true",
+    "lastBranch": "2026.3",
+    "githubUrl": "https://github.com/openvinotoolkit/openvino_notebooks/blob/2026.3/notebooks/fast-reid/fast-reid.ipynb",
+    "models": [],
+    "tags": {
+      "categories": [
+        "Model Demos"
+      ],
+      "other": [
+        "ReID"
+      ],
+      "tasks": [
+        "Feature Extraction"
+      ]
+    }
+  },
+  {
     "title": "Convert and Run DRO-Grasp with OpenVINO™",
     "path": "dro-grasp/dro-grasp.ipynb",
     "imageUrl": null,
