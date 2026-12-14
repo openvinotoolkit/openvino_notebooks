@@ -1,0 +1,11 @@
+# Notebook run artifacts (cloned code, downloads, IRs, results, fetched helpers)
+model/
+data/
+output/
+*.pth
+*.pth.tar
+*.mp4
+*.webm
+notebook_utils.py
+skip_kernel_extension.py
+.ipynb_checkpoints/
