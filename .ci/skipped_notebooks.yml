@@ -505,3 +505,12 @@
         - macos-13
         - ubuntu-22.04
         - windows-2022
+# FasterWAM needs the 11.1 GB LIBERO checkpoint, a 9.4 GB video IR and about 75 GB of scratch space
+# during the conversion, and always exports on the CPU - no CI runner has that much RAM or disk, on
+# any OS. The notebook is tested manually end to end instead.
+- notebook: notebooks/faster-wam/faster-wam.ipynb
+  skips:
+    - os:
+        - macos-13
+        - ubuntu-22.04
+        - windows-2022
