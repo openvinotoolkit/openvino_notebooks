@@ -314,10 +314,13 @@ DreamBooth
 DreamBooth Tsinghua
 Dreamshaper
 dropdown
+DualVLN
+dtype
 DynamiCrafter
 EasyOCR
 ECCV
 editability
+effector
 EfficientNet
 EfficientSAM
 EfficientSAMs
@@ -343,6 +346,7 @@ facto
 fastcomposer
 FastComposer
 FastDraft
+FasterWAM
 FastSAM
 Fbank
 FC
@@ -396,6 +400,7 @@ genAI
 GenerationConfig
 GenerationMixin
 GGUF
+GiB
 Girshick
 Gitee
 Glimmer
@@ -404,6 +409,7 @@ GLA
 GLM
 glm
 glyphs
+GMAC
 GMCNN
 GNA
 Golang
@@ -450,6 +456,7 @@ hunyuan
 HunyuanDIT
 HunyuanOCR
 Husain
+hustvl
 HWC
 HY
 Hy
@@ -497,8 +504,11 @@ intel's
 interactable
 InternLM
 internlm
+InternData
+InternNav
 InternVideo
 InternVL
+InternVLA
 Interpolative
 interpretable
 intervaling
@@ -635,6 +645,7 @@ LogSoftmax
 LOL
 LOLBlur
 LOLv
+LongCLIP
 lookahead
 LoRA
 lora
@@ -670,6 +681,7 @@ MathVista
 MatMul
 matplotlib
 MBs
+McNemar
 MCP
 md
 MedASR
@@ -723,6 +735,7 @@ Mody
 MoE
 MONAI
 MONAI's
+monkeypatch
 Monodepth
 monodepth
 MosaicPretrainedTransformer
@@ -763,12 +776,14 @@ natively
 NCE
 Nemo
 NEOX
+NeoX
 NER
 NETP
 Netron
 NeurIPS
 NeuSpell
 NeXT
+NextDiT
 ng
 ngram
 nightlies
@@ -971,6 +986,9 @@ proj
 promptable
 prompthero
 prithivMLmods
+proprio
+proprioception
+proprioceptive
 proto
 protobuf
 PRs
@@ -1197,6 +1215,7 @@ subgraphs
 subfolder
 sublicense
 subpackage
+subprocess
 subprocesses
 subtask
 summarization
@@ -1279,6 +1298,7 @@ UIs
 Ultralytics
 UMD
 UMT
+umT
 Uncheck
 unCLIP
 uncomment
@@ -1345,6 +1365,7 @@ VLM
 VLModel
 VLMPipeline
 VLMs
+VLN
 VL’s
 VM
 VOC
@@ -1365,6 +1386,7 @@ VQVAE
 VRAM
 VTI
 walkthrough
+WAM
 warmup
 Wav
 wav
@@ -1372,6 +1394,8 @@ waveform
 waveforms
 WavFrontend
 WavLM
+waypoint
+waypoints
 WebGL
 WebUI
 WER
