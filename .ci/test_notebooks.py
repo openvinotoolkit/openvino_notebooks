@@ -1,6 +1,8 @@
 import ast
 import os
-import subprocess
+
+# The CI test runs the local patcher with an argument list and no shell.
+import subprocess  # nosec B404
 import sys
 from textwrap import dedent
 
