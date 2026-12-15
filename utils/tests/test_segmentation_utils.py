@@ -40,6 +40,17 @@ def test_segmentation_map_to_image_2d(sample_colormap):
     np.testing.assert_array_equal(mask[1, 1], [0, 0, 0])
 
 
+def test_segmentation_map_to_image_preserves_class_ids_above_255():
+    colormap = np.zeros((257, 3), dtype=np.uint8)
+    colormap[255] = [255, 0, 0]
+    colormap[256] = [0, 255, 0]
+    result = np.array([[0, 255, 256]], dtype=np.int32)
+
+    mask = segmentation_map_to_image(result, colormap)
+
+    np.testing.assert_array_equal(mask, colormap[result])
+
+
 def test_segmentation_map_to_image_3d_leading_one(sample_colormap):
     result = np.array(
         [
