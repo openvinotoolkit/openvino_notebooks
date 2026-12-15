@@ -29,7 +29,9 @@ import json
 import os
 import re
 import shutil
-import subprocess
+
+# Git and Python tools are invoked with argument lists and no shell.
+import subprocess  # nosec B404
 import sys
 import time
 from pathlib import Path
@@ -457,7 +459,7 @@ def set_fingerprint(paths: dict[str, Path]) -> dict[str, dict]:
     for unit, xml in paths.items():
         if not xml.is_file():
             continue
-        digest = hashlib.md5(xml.read_bytes()).hexdigest()
+        digest = hashlib.md5(xml.read_bytes(), usedforsecurity=False).hexdigest()
         bin_ = xml.with_suffix(".bin")
         out[unit] = {
             "xml_md5": digest,
@@ -470,7 +472,7 @@ def set_fingerprint(paths: dict[str, Path]) -> dict[str, dict]:
 def _flag_hash(precision: str) -> str:
     """Return a stable hash of the precision plus the graph-shaping export flags."""
     payload = {"precision": precision, **EXPORT_FLAGS}
-    return hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:12]
+    return hashlib.sha1(json.dumps(payload, sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 def _at_default_flags() -> bool:
@@ -484,7 +486,7 @@ def _graph_flag_hash() -> str:
     The exporter's derived torch references depend on the graph flags but not on the weight
     precision, so they are keyed on this and shared by the fp16 and the INT8 export.
     """
-    return hashlib.sha1(json.dumps(EXPORT_FLAGS, sort_keys=True).encode()).hexdigest()[:12]
+    return hashlib.sha1(json.dumps(EXPORT_FLAGS, sort_keys=True).encode(), usedforsecurity=False).hexdigest()[:12]
 
 
 def _ref_sidecar(unit: str) -> Path:
@@ -1960,7 +1962,7 @@ def torch_ref_identity(pack: str | Path, ckpt: str | Path) -> dict:
     pack, ckpt = Path(pack), Path(ckpt)
     inputs_md5 = None
     if pack.is_file():
-        digest = hashlib.md5()
+        digest = hashlib.md5(usedforsecurity=False)
         with np.load(pack) as z:
             for key in REF_INPUT_KEYS:
                 if key in z.files:

@@ -145,7 +145,8 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
         if not history:
             pipe.start_chat(system_message=start_message)
 
-        history.append([message, ""])
+        history.append({"role": "user", "content": message})
+        history.append({"role": "assistant", "content": ""})
         new_prompt = message
 
         stream_complete = Event()
@@ -165,7 +166,7 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
         partial_text = ""
         for new_text in streamer:
             partial_text = text_processor(partial_text, new_text)
-            history[-1][1] = partial_text
+            history[-1]["content"] = partial_text
             yield "", history, streamer
 
     def stop_chat(streamer):
@@ -188,7 +189,7 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
         streamer = gr.State(None)
         conversation_id = gr.State(get_uuid)
         gr.Markdown(f"""<h1><center>OpenVINO {model_id} Chatbot</center></h1>""")
-        chatbot = gr.Chatbot(height=500)
+        chatbot = gr.Chatbot(type="messages", height=500)
         with gr.Row():
             with gr.Column():
                 msg = gr.Textbox(
