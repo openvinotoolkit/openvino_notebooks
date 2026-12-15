@@ -341,6 +341,37 @@
     "notebooks/flex.2-image-generation/flex.2-image-generation.ipynb"
    ]
   },
+  "281719352a83": {
+   "attempts": [
+    {
+     "action": "Filed an issue; no code change.",
+     "applied_learning": "Separated hardware-specific failure from a notebook defect: CPU success does not prove the GPU path.",
+     "confidence": "low",
+     "date": "2026-12-15",
+     "dead_ends": "No package differences to a passing CPU run; no local hardware to reproduce; no existing issue found by search; notebook code unchanged since prior passing nights.",
+     "lesson": "For GPU-only shape-inference errors compare OpenVINO build and the same-notebook CPU result across nights first; applies when single config fails newly; unverified here.",
+     "next_step": "Reproduce on a dGPU with the zh model and the cell-34 compiled model, check the input phone length of the Chinese text and whether it reproduces on CPU; report upstream if it is a GPU plugin dynamic-shape bug.",
+     "nightly_run_id": 49429422897,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49429422897",
+     "outcome": "issue",
+     "prior_feedback": "Historical tracked items have empty AI self-improvement sections and no validated results; memory notes only for group 3 (18 earlier none outcomes, issue 3879 open and unreviewed since 2026-11-17).",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49463868978",
+     "root_cause": "unknown: OpenVINO GPU plugin on dgpu rejects the Chinese MeloTTS model at inference with a Convolution kernel larger than a zero-size padded input dim; the English model and CPU configs pass, nncf 3.5.0 and openvino 2026.5.1 same as passing runs.",
+     "self_assessment": "Evidence limited to one log of one config; passing history on earlier nights suggests flakiness or an input-dependent or nightly OpenVINO change; cause not verified."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "openvino",
+   "exception_type": "RuntimeError",
+   "first_seen": "2026-12-15",
+   "headline": "RuntimeError: Exception from src/inference/src/cpp/infer_request.cpp:224:",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-15",
+   "notebooks": [
+    "notebooks/openvoice2-and-melotts/openvoice2-and-melotts.ipynb"
+   ]
+  },
   "2caa7c293830": {
    "attempts": [
     {
@@ -2203,6 +2234,37 @@
     "notebooks/llm-chatbot/llm-chatbot-generate-api.ipynb"
    ]
   },
+  "ef76a8267813": {
+   "attempts": [
+    {
+     "action": "Changed the pin to nncf>=3.5.0 in the %pip install cell of notebooks/vlm-chatbot/vlm-chatbot-generate-api.ipynb.",
+     "applied_learning": "Checked the whole dependency chain of the git-installed optimum-intel (setup.py) instead of the import error, per prior practice; verified with pip dry-run resolution.",
+     "confidence": "medium",
+     "date": "2026-12-15",
+     "dead_ends": "No log of the pip step available in the digest; the optimum-intel setup.py change (nncf bump commit da9f39e on 2026-12-14) is the inferred trigger. No other notebook with git optimum-intel pins an older nncf.",
+     "lesson": "For quiet %pip failures followed by ModuleNotFoundError, dry-run the install cell and read the setup.py of git-installed packages; applies when the failing night coincides with an upstream main bump; not validated by CI.",
+     "next_step": "Run the notebook on a CPU config after merge; if it still fails check the pip output for other conflicts such as transformers or gradio ranges.",
+     "nightly_run_id": 49429422897,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49429422897",
+     "outcome": "pr",
+     "prior_feedback": "Historical tracked items have empty AI self-improvement sections and no validated results; memory notes only for group 3 (18 earlier none outcomes, issue 3879 open and unreviewed since 2026-11-17).",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49463868978",
+     "root_cause": "vlm-chatbot-generate-api pins nncf==3.3.0 while optimum-intel main (installed from git) now requires nncf>=3.5.0, so pip resolution of the single %pip cell fails (reproduced ResolutionImpossible) and huggingface_hub is never installed in the notebook venv.",
+     "self_assessment": "Resolver conflict reproduced with the old pin and resolved with the new one in a dry run without the pytorch extra index (blocked by TLS); notebook not executed; check_notebooks passed; the nightly pip output was not available so the causal link is inferred."
+    }
+   ],
+   "category": "cell_error",
+   "error_class": "dependency",
+   "exception_type": "ModuleNotFoundError",
+   "first_seen": "2026-12-15",
+   "headline": "ModuleNotFoundError: No module named 'huggingface_hub'",
+   "investigations": 1,
+   "kind": "error",
+   "last_seen": "2026-12-15",
+   "notebooks": [
+    "notebooks/vlm-chatbot/vlm-chatbot-generate-api.ipynb"
+   ]
+  },
   "f30731155e82": {
    "attempts": [
     {
@@ -2234,6 +2296,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the repo in group evidence and tracked.json (issue still open).",
+     "confidence": "high",
+     "date": "2026-12-15",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to issue 3879 by repository name while it is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant HF access or skip the notebook; the issue text lists only igpu while all 10 configs fail.",
+     "nightly_run_id": 49429422897,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49429422897",
+     "outcome": "none",
+     "prior_feedback": "Historical tracked items have empty AI self-improvement sections and no validated results; memory notes only for group 3 (18 earlier none outcomes, issue 3879 open and unreviewed since 2026-11-17).",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49463868978",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
+     "self_assessment": "Supported by 401 on the same repo and 4-night recurrence; no fix attempted."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the repo name in the group evidence.",
      "confidence": "high",
      "date": "2026-12-14",
@@ -2263,32 +2341,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49061457574",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
      "self_assessment": "Supported by 401 on the same repo and recurring 4-night history; no fix attempted and none appropriate; issue 3879 not updated by this workflow."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
-     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed 401 on the same repo in the py3.11 log header and group evidence.",
-     "confidence": "high",
-     "date": "2026-12-12",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to issue 3879 by repository name while it is open; ends if access is granted or the notebook is skipped. Issue 3879 text only lists igpu so maintainers should be told CPU configs also fail.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook on CPU configs; masking request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 48905922354,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48905922354",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-11 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/48924611126",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on 6 CPU Ubuntu configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs differ.",
-     "self_assessment": "Supported by the 401 on the same repo in the current log and the 4-night history; note issue 3879 names only the igpu config while failures now span 6 CPU configs. No fix attempted and none appropriate."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b1f455d-0b4fb7ea2bf8233d28852cde;38d6c60d-fa00-466c-900d-a50ce6af368f) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
-   "investigations": 18,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b2095f7-7533fba5538a71833c51571c;32967526-c118-4c9f-9994-9122ed88b938) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
+   "investigations": 19,
    "kind": "error",
-   "last_seen": "2026-12-14",
+   "last_seen": "2026-12-15",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
