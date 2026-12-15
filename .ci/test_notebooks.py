@@ -1,4 +1,5 @@
 import ast
+import re
 import os
 
 # The CI test runs the local patcher with an argument list and no shell.
@@ -156,3 +157,61 @@ def test_urls_exist():
         if not response.status_code == 200:
             print(f"Downloading {url} failed")
             raise
+
+
+NOTEBOOKS_DIR = Path(__file__).resolve().parents[1] / "notebooks"
+PY_WRITE_RE = re.compile(r"""(?:\bopen\(\s*[^,()]+|\.open\(\s*)\s*,?\s*["']w["']\s*(?:,[^()]*)?\)""")
+
+
+def downloaded_py_writes():
+    """Yield (notebook, cell index, line) for notebook lines that save a downloaded .py file."""
+    for nb_path in sorted(NOTEBOOKS_DIR.glob("**/*.ipynb")):
+        if ".ipynb_checkpoints" in nb_path.parts:
+            continue
+        notebook = nbformat.read(nb_path, as_version=4)
+        for cell_idx, cell in enumerate(notebook.cells):
+            if cell.cell_type != "code":
+                continue
+            lines = cell.source.splitlines()
+            for line_idx, line in enumerate(lines):
+                if line.lstrip().startswith("#") or not PY_WRITE_RE.search(line):
+                    continue
+                previous = "\n".join(lines[max(0, line_idx - 6) : line_idx])
+                if "openvinotoolkit/openvino_notebooks" in previous or ("huggingface.co" in previous and ".py" in previous):
+                    yield nb_path.relative_to(NOTEBOOKS_DIR.parent), cell_idx, line.strip()
+
+
+def test_downloaded_py_files_are_written_as_utf8():
+    writes = list(downloaded_py_writes())
+    assert writes, "no downloaded .py file writes found, the scan is probably broken"
+    unencoded = [f"{nb}: cell {idx}: {line}" for nb, idx, line in writes if "encoding" not in line]
+    assert not unencoded, 'Downloaded .py files must be written with encoding="utf-8":\n' + "\n".join(unencoded)
+
+
+def test_downloaded_helper_write_works_with_cp1252_default(tmp_path, monkeypatch):
+    notebook = nbformat.read(NOTEBOOKS_DIR / "llm-chatbot" / "llm-chatbot.ipynb", as_version=4)
+    write_lines = [
+        line.strip()
+        for cell in notebook.cells
+        if cell.cell_type == "code"
+        for line in cell.source.splitlines()
+        if line.strip().startswith('open("gradio_helper.py", "w"')
+    ]
+    assert len(write_lines) == 1
+    helper_text = (NOTEBOOKS_DIR / "llm-chatbot" / "gradio_helper.py").read_text(encoding="utf-8")
+
+    real_open = open
+
+    def cp1252_open(file, mode="r", *args, encoding=None, **kwargs):
+        # behave like open() on Windows with the default cp1252 locale
+        if "b" not in mode and encoding is None:
+            encoding = "cp1252"
+        return real_open(file, mode, *args, encoding=encoding, **kwargs)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr("builtins.open", cp1252_open)
+    exec(write_lines[0], {"open": cp1252_open, "r": type("Response", (), {"text": helper_text})()})
+
+    saved = tmp_path / "gradio_helper.py"
+    assert saved.stat().st_size > 0
+    assert saved.read_text(encoding="utf-8") == helper_text
