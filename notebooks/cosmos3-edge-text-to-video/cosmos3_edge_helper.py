@@ -693,6 +693,21 @@ def _perm(node: ov.Node) -> list[int] | None:
     return None if value is None else value.tolist()
 
 
+def _l2_norm_axes(node: ov.Node, source: ov.Output) -> ov.Output | None:
+    """Reduction axes if the node is an L2 norm of `source`, either ReduceL2 or torch.export's pow(sum(pow(x, 2)), 0.5)."""
+    if node.get_type_name() == "ReduceL2":
+        return node.input_value(1)
+    exponent = _const(node.input_value(1)) if node.get_type_name() == "Power" else None
+    total = node.input_value(0).get_node() if exponent is not None else None
+    if total is None or total.get_type_name() != "ReduceSum" or exponent.item() != 0.5:
+        return None
+    square = total.input_value(0).get_node()
+    exponent = _const(square.input_value(1)) if square.get_type_name() == "Power" else None
+    if exponent is None or exponent.item() != 2.0 or square.input_value(0) != source:
+        return None
+    return total.input_value(1)
+
+
 def rmsnorm_f16(model: ov.Model) -> int:
     """Keep only the [1,1,T,H,W] reciprocal of WanRMSNorm in f32 instead of the full-size Divide and Converts."""
     count = 0
@@ -702,14 +717,16 @@ def rmsnorm_f16(model: ov.Model) -> int:
         to_f32, clamp = div.input_value(0).get_node(), div.input_value(1).get_node()
         if to_f32.get_type_name() != "Convert" or clamp.get_type_name() != "Maximum" or to_f32.get_input_element_type(0) != ov.Type.f16:
             continue
-        reduce, eps = clamp.input_value(0).get_node(), _const(clamp.input_value(1))
-        if reduce.get_type_name() != "ReduceL2" or eps is None:
+        eps = _const(clamp.input_value(1))
+        axes = _l2_norm_axes(clamp.input_value(0).get_node(), to_f32.output(0))
+        if axes is None or eps is None:
             continue
-        to_f16 = _single_consumer(div, "Convert")
+        # torch.export leaves a no-op Broadcast after the Divide.
+        to_f16 = _single_consumer(_single_consumer(div, "Broadcast") or div, "Convert")
         if to_f16 is None or to_f16.get_output_element_type(0) != ov.Type.f16:
             continue
         x = to_f32.input_value(0)
-        norm = ops.convert(ops.reduce_l2(x, reduce.input_value(1), True), ov.Type.f32)
+        norm = ops.convert(ops.reduce_l2(x, axes, True), ov.Type.f32)
         recip = ops.divide(
             ops.constant(np.ones([1] * eps.ndim, np.float32)),
             ops.maximum(norm, ops.constant(eps.astype(np.float32))),
