@@ -623,7 +623,9 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
             f"min index {int(unique_values.min())}, max index {int(unique_values.max())}."
         )
 
-    result = result.astype(np.uint8)
+    # Only the binary contour masks need uint8. Class IDs can exceed 255.
+    if not np.issubdtype(result.dtype, np.integer):
+        result = result.astype(np.intp)
 
     contour_mode = cv2.RETR_EXTERNAL if remove_holes else cv2.RETR_TREE
     mask = np.zeros((result.shape[0], result.shape[1], 3), dtype=np.uint8)
