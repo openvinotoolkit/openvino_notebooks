@@ -377,9 +377,17 @@ def normalize_minmax(data):
     """
     Normalizes the values in `data` between 0 and 1
     """
-    if data.max() == data.min():
-        raise ValueError("Normalization is not possible because all elements of" f"`data` have the same value: {data.max()}.")
-    return (data - data.min()) / (data.max() - data.min())
+    import numpy as np
+
+    minimum, maximum = data.min(), data.max()
+    if maximum == minimum:
+        raise ValueError(f"Normalization is not possible because all elements of`data` have the same value: {maximum}.")
+    if isinstance(data, np.ndarray) and data.dtype.kind == "i":
+        # Offsets from the minimum always fit the corresponding unsigned type.
+        # Subtract before converting to float to preserve nearby int64 values.
+        offsets = np.subtract(data, minimum, dtype=f"u{data.itemsize}", casting="unsafe")
+        return offsets / (int(maximum) - int(minimum))
+    return (data - minimum) / (maximum - minimum)
 
 
 def to_rgb(image_data):

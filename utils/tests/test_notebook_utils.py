@@ -296,3 +296,16 @@ def test_download_ir_model_preserves_query_and_fragment(xml_url, bin_url, tmp_pa
     assert download.call_args_list[0].kwargs == {"directory": tmp_path, "show_progress": False}
     assert download.call_args_list[1].args == (bin_url,)
     assert download.call_args_list[1].kwargs == {"directory": tmp_path}
+
+
+@pytest.mark.parametrize("dtype", ["int8", "int16", "int32", "int64"])
+def test_normalize_minmax_across_signed_range(dtype):
+    import numpy as np
+
+    limits = np.iinfo(dtype)
+    values = np.array([limits.min, limits.min + 1, 0, limits.max], dtype=dtype)
+    span = limits.max - limits.min
+    with np.errstate(over="raise"):
+        normalized = notebook_utils.normalize_minmax(values)
+
+    np.testing.assert_array_equal(normalized, [0, 1 / span, -limits.min / span, 1])
