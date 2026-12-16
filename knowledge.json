@@ -2296,6 +2296,22 @@
    "attempts": [
     {
      "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
+     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed repo name in group evidence and the issue body.",
+     "confidence": "high",
+     "date": "2026-12-16",
+     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
+     "lesson": "Alias gated-repo 401 groups to issue 3879 by repository name while it is open; ends if access is granted or the notebook is skipped.",
+     "next_step": "Maintainers decide on issue 3879: grant CI HF access via token or skip the notebook on all configs; issue text lists only igpu while all 10 configs fail.",
+     "nightly_run_id": 49683049789,
+     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49683049789",
+     "outcome": "none",
+     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-15 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17 (re-read this run); AI self-improvement history sections are empty, nothing validated.",
+     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49714961862",
+     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 GatedRepoError on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
+     "self_assessment": "Supported by 401 on the same repo and 4-night recurrence; no fix attempted and none appropriate; issue 3879 not updated by this workflow."
+    },
+    {
+     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
      "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the repo in group evidence and tracked.json (issue still open).",
      "confidence": "high",
      "date": "2026-12-15",
@@ -2325,32 +2341,16 @@
      "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49208710562",
      "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879.",
      "self_assessment": "Supported by 401 on the same repo and a 4-night recurring history; no fix attempted and none appropriate."
-    },
-    {
-     "action": "No new ticket: open issue https://github.com/openvinotoolkit/openvino_notebooks/issues/3879 covers the repo-level cause; no code change.",
-     "applied_learning": "Applied memory lesson to alias gated-repo 401 groups to issue 3879 by repository name; confirmed the repo name in the group evidence and 4-night history.",
-     "confidence": "high",
-     "date": "2026-12-13",
-     "dead_ends": "Notebook code cannot grant gated access; token plumbing, skip lists and CI edits are out of scope.",
-     "lesson": "Alias gated-repo 401 groups to issue 3879 by repository name while it is open; ends if access is granted or the notebook is skipped.",
-     "next_step": "Maintainers decide on issue 3879: grant HF access via token or skip the notebook on all configs; issue text lists only igpu while all 10 configs now fail; masking request IDs in report normalization would stop new signatures.",
-     "nightly_run_id": 49045993568,
-     "nightly_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49045993568",
-     "outcome": "none",
-     "prior_feedback": "Memory notes 2026-11-24 to 2026-12-12 reached the same none outcome; issue 3879 still open with no updates since 2026-11-17, nothing validated.",
-     "remediator_run_url": "https://github.com/openvinotoolkit/openvino_notebooks/actions/runs/49061457574",
-     "root_cause": "snapshot_download of gated Hugging Face repo facebook/sam-3d-body-dinov3 returns 401 on all 10 configs because CI has no authorized token; same repo-level cause as open issue 3879; only request IDs and revisions differ.",
-     "self_assessment": "Supported by 401 on the same repo and recurring 4-night history; no fix attempted and none appropriate; issue 3879 not updated by this workflow."
     }
    ],
    "category": "cell_error",
    "error_class": "other",
    "exception_type": "GatedRepoError",
    "first_seen": "2026-11-24",
-   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b2095f7-7533fba5538a71833c51571c;32967526-c118-4c9f-9994-9122ed88b938) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model_config.yaml. Access to model faceb\u2026",
-   "investigations": 19,
+   "headline": "GatedRepoError: 401 Client Error. (Request ID: Root=1-6b21ec3d-212306e1160e0b1030db42da;f0951eb8-970e-4dcc-9617-9398bfc34bdd) Cannot access gated repo for url https://huggingface.co/facebook/sam-3d-body-dinov3/resolve/11aaa346c7204874a1cbafe3d39a979080b2c55a/model.ckpt. Access to model facebook/sam\u2026",
+   "investigations": 20,
    "kind": "error",
-   "last_seen": "2026-12-15",
+   "last_seen": "2026-12-16",
    "notebooks": [
     "notebooks/sam-3d-body/sam-3d-body.ipynb"
    ]
