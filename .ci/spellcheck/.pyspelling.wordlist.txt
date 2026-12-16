@@ -852,6 +852,7 @@ OpenCV
 OpenCV's
 OpenDataLab
 openjourney
+OpenMDW
 OpenPose
 OpenShift
 OpenVINO
@@ -991,6 +992,7 @@ proprioceptive
 proto
 protobuf
 PRs
+PSNR
 psychoacoustics
 PTQ
 px
@@ -1307,6 +1309,7 @@ UNet
 Unet
 UNets
 Unimodal
+UniPC
 Unsloth
 unsqueeze
 Uparrow
