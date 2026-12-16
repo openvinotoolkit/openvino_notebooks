@@ -296,20 +296,50 @@ def download_file(
     if directory is not None:
         Path(directory).mkdir(parents=True, exist_ok=True)
 
-    try:
-        response = requests.get(url=url, headers={"User-agent": user_agent}, stream=True, timeout=30)
-        response.raise_for_status()
-    except (
-        requests.exceptions.HTTPError
-    ) as error:  # For error associated with not-200 codes. Will output something like: "404 Client Error: Not Found for url: {url}"
-        raise Exception(error) from None
-    except requests.exceptions.Timeout:
-        raise Exception(
-            "Connection timed out. If you access the internet through a proxy server, please "
-            "make sure the proxy is set in the shell from where you launched Jupyter."
-        ) from None
-    except requests.exceptions.RequestException as error:
-        raise Exception(f"File downloading failed with error: {error}") from None
+    # Retry transient network and server failures (timeouts, connection errors,
+    # 408/429/5xx). Permanent client errors such as 404 fail immediately.
+    max_attempts = 4
+    retryable_status = {408, 429, 500, 502, 503, 504}
+    response = None
+    last_error = None
+    for attempt in range(1, max_attempts + 1):
+        try:
+            response = requests.get(url=url, headers={"User-agent": user_agent}, stream=True, timeout=30)
+            response.raise_for_status()
+            last_error = None
+            break
+        except requests.exceptions.HTTPError as error:
+            status = getattr(getattr(error, "response", None), "status_code", None)
+            last_error = error
+            if response is not None:
+                response.close()
+                response = None
+            if status not in retryable_status or attempt == max_attempts:
+                # For error associated with not-200 codes. Will output something like:
+                # "404 Client Error: Not Found for url: {url}"
+                raise Exception(error) from None
+        except requests.exceptions.Timeout as error:
+            last_error = error
+            if response is not None:
+                response.close()
+                response = None
+            if attempt == max_attempts:
+                raise Exception(
+                    "Connection timed out. If you access the internet through a proxy server, please "
+                    "make sure the proxy is set in the shell from where you launched Jupyter."
+                ) from None
+        except requests.exceptions.RequestException as error:
+            last_error = error
+            if response is not None:
+                response.close()
+                response = None
+            if attempt == max_attempts:
+                raise Exception(f"File downloading failed with error: {error}") from None
+        # Exponential backoff: 1s, 2s, 4s between attempts
+        time.sleep(2 ** (attempt - 1))
+
+    if response is None:
+        raise Exception(f"File downloading failed with error: {last_error}") from None
 
     filesize = int(response.headers.get("Content-length", 0))
     # Let urllib3 verify we actually received as many bytes as the server
