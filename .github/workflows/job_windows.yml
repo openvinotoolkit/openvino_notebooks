@@ -32,6 +32,11 @@ on:
         required: false
         type: boolean
         default: false
+      log_cell_on_failure:
+        description: 'Log bounded patched source of the last-reported notebook cell on failure'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -220,6 +225,10 @@ jobs:
             "--timeout", "${{ inputs.dashboard_data && 3600 || 1200 }}",
             "--collect_reports"
           )
+
+          if ("${{ inputs.log_cell_on_failure }}" -eq "true") {
+            $cmdArgs += "--log_cell_on_failure"
+          }
           
           if ("${{ inputs.test_only_changed }}" -eq "true" -or "${{ inputs.test_list }}" -ne "") {
             $cmdArgs += "--test_list"

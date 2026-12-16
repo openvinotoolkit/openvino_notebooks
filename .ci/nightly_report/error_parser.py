@@ -45,6 +45,9 @@ _ANSI_RE = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
 _CELL_START_RE = re.compile(r"Start executing cell\s+(\d{1,9})\b")
+_CELL_DIAGNOSTIC_PREFIX = "[validate_notebooks cell] "
+_CELL_DIAGNOSTIC_START_RE = re.compile(r"\[validate_notebooks cell\] BEGIN cell_index=(\d{1,9}|unknown)$")
+_CELL_DIAGNOSTIC_SOURCE_RE = re.compile(r"\[validate_notebooks cell\] \d{4}:(?: (.*))?$")
 _ERROR_IN_TESTING = "ERROR in testing"
 _CELL_ERROR_HEADER = "An error occurred while executing the following cell"
 _SEPARATOR = "-" * 18
@@ -246,8 +249,30 @@ def _classify(category, exception_type, exception_message, text):
     return ErrorClass.OTHER
 
 
+def _extract_cell_diagnostic(lines):
+    """Separate framed source from logs so code cannot masquerade as an execution error."""
+    filtered, diagnostic = [], None
+    index = 0
+    while index < len(lines):
+        match = _CELL_DIAGNOSTIC_START_RE.fullmatch(lines[index])
+        if match:
+            end = index + 1
+            while end < len(lines) and lines[end].startswith(_CELL_DIAGNOSTIC_PREFIX) and lines[end] != _CELL_DIAGNOSTIC_PREFIX + "END":
+                end += 1
+            if end < len(lines) and lines[end] == _CELL_DIAGNOSTIC_PREFIX + "END":
+                source = [m.group(1) or "" for line in lines[index + 1 : end] if (m := _CELL_DIAGNOSTIC_SOURCE_RE.fullmatch(line))]
+                diagnostic = (int(match.group(1)), _excerpt_head(source, CELL_SOURCE_MAX_LINES)) if match.group(1) != "unknown" else None
+                index = end + 1
+                continue
+            index = end
+            continue
+        filtered.append(lines[index])
+        index += 1
+    return filtered, diagnostic
+
+
 def _parse_log(text, status, return_code, error_hint):
-    lines = _split_lines(_clean_text(text))
+    lines, diagnostic = _extract_cell_diagnostic(_split_lines(_clean_text(text)))
     hint = _clean_message(error_hint)
     result = dict.fromkeys(RESULT_KEYS)
     result["log_tail"] = _excerpt_tail(lines, LOG_TAIL_MAX_LINES)
@@ -278,7 +303,8 @@ def _parse_log(text, status, return_code, error_hint):
 
     if status == Status.TIMEOUT:
         result["category"] = FailureCategory.TIMEOUT
-        result["cell_index"] = cell_index_before(len(lines))
+        result["cell_index"] = diagnostic[0] if diagnostic else cell_index_before(len(lines))
+        result["cell_source_excerpt"] = diagnostic[1] if diagnostic else None
         if timeout_idx is not None:
             result["exception_message"] = _clean_message(_LOG_PREFIX_RE.sub("", lines[timeout_idx].strip()))
         else:
@@ -298,7 +324,8 @@ def _parse_log(text, status, return_code, error_hint):
     # A "Kernel died" text inside a cell error block belongs to that cell's output, not to treon.
     if kernel_died_idx is not None and (cell_error is None or kernel_died_idx >= cell_error.end):
         result["category"] = FailureCategory.KERNEL_DIED
-        result["cell_index"] = cell_index_before(len(lines))
+        result["cell_index"] = diagnostic[0] if diagnostic else cell_index_before(len(lines))
+        result["cell_source_excerpt"] = diagnostic[1] if diagnostic else None
         result["exception_type"] = "DeadKernelError"
         message = None
         if dead_kernel_idx is not None:
