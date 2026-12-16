@@ -8,6 +8,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
+import requests
+
 import pytest
 
 from utils import notebook_utils
@@ -296,3 +298,62 @@ def test_download_ir_model_preserves_query_and_fragment(xml_url, bin_url, tmp_pa
     assert download.call_args_list[0].kwargs == {"directory": tmp_path, "show_progress": False}
     assert download.call_args_list[1].args == (bin_url,)
     assert download.call_args_list[1].kwargs == {"directory": tmp_path}
+
+
+def test_download_file_retries_transient_http_error(tmp_path):
+    fail = MagicMock()
+    fail.raise_for_status.side_effect = requests.exceptions.HTTPError(
+        "503 Server Error", response=SimpleNamespace(status_code=503)
+    )
+    ok = MagicMock()
+    ok.headers = {"Content-Length": "5"}
+    ok.iter_content.return_value = iter([b"model"])
+
+    with (
+        patch("requests.get", side_effect=[fail, ok]) as get,
+        patch("tqdm.notebook.tqdm_notebook"),
+        patch("time.sleep") as sleep,
+    ):
+        path = download_file("https://example.com/model.bin", directory=tmp_path, show_progress=False)
+
+    assert get.call_count == 2
+    assert sleep.call_count == 1
+    assert path.read_bytes() == b"model"
+
+
+def test_download_file_does_not_retry_404(tmp_path):
+    fail = MagicMock()
+    fail.raise_for_status.side_effect = requests.exceptions.HTTPError(
+        "404 Client Error", response=SimpleNamespace(status_code=404)
+    )
+
+    with (
+        patch("requests.get", return_value=fail) as get,
+        patch("tqdm.notebook.tqdm_notebook"),
+        patch("time.sleep") as sleep,
+        pytest.raises(Exception, match="404"),
+    ):
+        download_file("https://example.com/missing.bin", directory=tmp_path, show_progress=False)
+
+    assert get.call_count == 1
+    sleep.assert_not_called()
+
+
+def test_download_file_retries_timeout_then_succeeds(tmp_path):
+    ok = MagicMock()
+    ok.headers = {"Content-Length": "4"}
+    ok.iter_content.return_value = iter([b"data"])
+
+    with (
+        patch(
+            "requests.get",
+            side_effect=[requests.exceptions.Timeout("timed out"), ok],
+        ) as get,
+        patch("tqdm.notebook.tqdm_notebook"),
+        patch("time.sleep") as sleep,
+    ):
+        path = download_file("https://example.com/model.bin", directory=tmp_path, show_progress=False)
+
+    assert get.call_count == 2
+    assert sleep.call_count == 1
+    assert path.read_bytes() == b"data"
