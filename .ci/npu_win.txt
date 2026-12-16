@@ -49,3 +49,8 @@ notebooks/llm-agent-mcp/llm-agent-mcp.ipynb
 notebooks/llm-code-assistant/llm-code-assistant.ipynb
 notebooks/depth-anything/depth-anything.ipynb
 notebooks/whisper-asr-genai/whisper-asr-genai.ipynb
+notebooks/gemma4/gemma4.ipynb
+notebooks/hunyuan-translation/hunyuan-translation.ipynb
+notebooks/llm-rag-langchain/llm-rag-langchain-genai.ipynb
+notebooks/minicpm-v-multimodal-chatbot/minicpm-v-multimodal-chatbot.ipynb
+notebooks/phi-3-vision/phi-3-vision.ipynb
