@@ -384,6 +384,11 @@ _NOTEBOOK_EXAMPLE_IMAGES = {
         "c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/mobileclip-video-search/mobileclip-video-search.ipynb",
         "1da16a568017a5b7968aa0bba55d2d6b0880a564d9e072754d31c27cd591e075",
     ),
+    "mobileclip_red_panda": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/"
+        "c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/mobileclip-video-search/mobileclip-video-search.ipynb",
+        "1da16a568017a5b7968aa0bba55d2d6b0880a564d9e072754d31c27cd591e075",
+    ),
     "ocr_formula": (
         "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/glm-ocr/glm-ocr.ipynb",
         "4c3a5710168f567ba520c37b0206c9f7daa0744920a3f7d2aa6284a1eb3bc567",
@@ -393,6 +398,7 @@ _NOTEBOOK_EXAMPLE_IMAGES = {
 _NOTEBOOK_EXAMPLE_IMAGE_CROPS = {
     "fur_seal": (10, 71, 538, 472),
     "mobileclip_cat": (415, 143, 751, 363),
+    "mobileclip_red_panda": (11, 143, 347, 363),
 }
 
 
@@ -400,7 +406,8 @@ def read_notebook_example_image(image_name: str) -> bytes:
     """Read a verified PNG example, or a crop of one, from a pinned notebook output.
 
     Available examples are ``cat``, ``openvino_docs``, ``ocr_invoice``,
-    ``dog_drawing``, ``fur_seal``, ``mobileclip_cat``, and ``ocr_formula``.
+    ``dog_drawing``, ``fur_seal``, ``mobileclip_cat``, ``mobileclip_red_panda``,
+    and ``ocr_formula``.
     An error is raised if the requested output cannot be found, its bytes do
     not match the recorded hash, or its crop falls outside the image.
     """
