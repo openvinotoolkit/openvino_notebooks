@@ -169,6 +169,12 @@
   skips:
     - device:
         - npu
+- notebook: notebooks/internvla-n1-dualvln/internvla-n1-dualvln.ipynb
+  skips:
+    - os:
+        - macos-13
+        - ubuntu-22.04
+        - windows-2022
 - notebook: notebooks/hello-npu/hello-npu.ipynb
   skips:
     - device:
@@ -509,6 +515,13 @@
 # during the conversion, and always exports on the CPU - no CI runner has that much RAM or disk, on
 # any OS. The notebook is tested manually end to end instead.
 - notebook: notebooks/faster-wam/faster-wam.ipynb
+  skips:
+    - os:
+        - macos-13
+        - ubuntu-22.04
+        - windows-2022
+# Large model - 8 GB download and about 20 GB of host memory for conversion
+- notebook: notebooks/cosmos3-edge-text-to-video/cosmos3-edge-text-to-video.ipynb
   skips:
     - os:
         - macos-13

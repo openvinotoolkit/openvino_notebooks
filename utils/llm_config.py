@@ -89,7 +89,6 @@ SUPPORTED_VLM_MODELS = {
         "Qwen3-VL-4B-Instruct": {
             "model_id": "Qwen/Qwen3-VL-4B-Instruct",
             "supports_video": True,
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3-VL-8B-Instruct": {
             "model_id": "Qwen/Qwen3-VL-8B-Instruct",
@@ -129,7 +128,6 @@ SUPPORTED_VLM_MODELS = {
         },
         "Qwen3.5-0.8B": {
             "model_id": "Qwen/Qwen3.5-0.8B",
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3.5-2B": {
             "model_id": "Qwen/Qwen3.5-2B",
@@ -141,7 +139,6 @@ SUPPORTED_VLM_MODELS = {
         },
         "Qwen3.5-9B": {
             "model_id": "Qwen/Qwen3.5-9B",
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3.5-27B": {
             "model_id": "Qwen/Qwen3.5-27B",
@@ -190,7 +187,6 @@ SUPPORTED_VLM_MODELS = {
         "Qwen2-VL-7B-Instruct": {
             "model_id": "Qwen/Qwen2-VL-7B-Instruct",
             "supports_video": True,
-            "exclude_on_devices": ["NPU"],
         },
         "Llava-Next-Video-7B": {
             "model_id": "llava-hf/LLaVA-NeXT-Video-7B-hf",
@@ -200,7 +196,6 @@ SUPPORTED_VLM_MODELS = {
         "InternVL2-1B": {
             "model_id": "OpenGVLab/InternVL2-1B",
             "remote_code": True,
-            "exclude_on_devices": ["NPU"],
         },
         "InternVL2-2B": {
             "model_id": "OpenGVLab/InternVL2-2B",
@@ -210,7 +205,6 @@ SUPPORTED_VLM_MODELS = {
         "InternVL2-4B": {
             "model_id": "OpenGVLab/InternVL2-4B",
             "remote_code": True,
-            "exclude_on_devices": ["NPU"],
         },
         "InternVL2-8B": {
             "model_id": "OpenGVLab/InternVL2-8B",
@@ -224,7 +218,6 @@ SUPPORTED_VLM_MODELS = {
         },
         "gemma-3-4b-it": {
             "model_id": "google/gemma-3-4b-it",
-            "exclude_on_devices": ["NPU"],
         },
         "gemma-3-12b-it": {
             "model_id": "google/gemma-3-12b-it",
@@ -254,7 +247,6 @@ SUPPORTED_VLM_MODELS = {
         "Qwen3-VL-4B-Instruct": {
             "model_id": "Qwen/Qwen3-VL-4B-Instruct",
             "supports_video": True,
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3-VL-8B-Instruct": {
             "model_id": "Qwen/Qwen3-VL-8B-Instruct",
@@ -294,7 +286,6 @@ SUPPORTED_VLM_MODELS = {
         },
         "Qwen3.5-0.8B": {
             "model_id": "Qwen/Qwen3.5-0.8B",
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3.5-2B": {
             "model_id": "Qwen/Qwen3.5-2B",
@@ -306,7 +297,6 @@ SUPPORTED_VLM_MODELS = {
         },
         "Qwen3.5-9B": {
             "model_id": "Qwen/Qwen3.5-9B",
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3.5-27B": {
             "model_id": "Qwen/Qwen3.5-27B",
@@ -351,7 +341,6 @@ SUPPORTED_VLM_MODELS = {
         "Qwen3-VL-4B-Instruct": {
             "model_id": "Qwen/Qwen3-VL-4B-Instruct",
             "supports_video": True,
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3-VL-8B-Instruct": {
             "model_id": "Qwen/Qwen3-VL-8B-Instruct",
@@ -391,7 +380,6 @@ SUPPORTED_VLM_MODELS = {
         },
         "Qwen3.5-0.8B": {
             "model_id": "Qwen/Qwen3.5-0.8B",
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3.5-2B": {
             "model_id": "Qwen/Qwen3.5-2B",
@@ -403,7 +391,6 @@ SUPPORTED_VLM_MODELS = {
         },
         "Qwen3.5-9B": {
             "model_id": "Qwen/Qwen3.5-9B",
-            "exclude_on_devices": ["NPU"],
         },
         "Qwen3.5-27B": {
             "model_id": "Qwen/Qwen3.5-27B",
@@ -763,6 +750,7 @@ SUPPORTED_LLM_MODELS = {
         },
         "llama-3.1-8b-instruct": {
             "model_id": "meta-llama/Meta-Llama-3.1-8B-Instruct",
+            "npu_model_id": "OpenVINO/Llama-3.1-8B-Instruct-int4-gq-ov",
             "remote_code": False,
             "start_message": DEFAULT_SYSTEM_PROMPT,
             "stop_tokens": ["<|eot_id|>", "<|end_of_text|>"],
@@ -865,7 +853,7 @@ SUPPORTED_LLM_MODELS = {
             <|assistant|>""",
             "completion_to_prompt": phi_completion_to_prompt,
         },
-        "phi-4-mini-instruct": {"model_id": "microsoft/phi-4-mini-instruct", "remote_code": True, "start_message": DEFAULT_SYSTEM_PROMPT},
+        "phi-4-mini-instruct": {"model_id": "microsoft/Phi-4-mini-instruct", "remote_code": True, "start_message": DEFAULT_SYSTEM_PROMPT},
         "phi-4": {"model_id": "microsoft/phi-4", "remote_code": False, "start_message": DEFAULT_SYSTEM_PROMPT},
         "phi-4-mini-reasoning": {"model_id": "microsoft/Phi-4-mini-reasoning", "remote_code": True, "start_message": DEFAULT_SYSTEM_PROMPT},
         "phi-4-reasoning": {"model_id": "microsoft/Phi-4-reasoning", "remote_code": False, "start_message": DEFAULT_SYSTEM_PROMPT},
@@ -1571,6 +1559,30 @@ def _patch_video_preprocessor_config(model_dir, source_model_id):
         pass
 
 
+NPU_PRECONVERTED_SUFFIXES = ("int4-gq-ov", "int4-cw-ov", "nf4-ov", "int4-npu-ov")
+
+
+def _find_preconverted_model_id(pt_model_id, precision, model_config=None):
+    import huggingface_hub as hf_hub
+
+    ov_org = "OpenVINO"
+    pt_model_name = pt_model_id.split("/")[-1]
+    hub_api = hf_hub.HfApi()
+
+    if precision == "INT4-NPU":
+        candidates = []
+        if model_config and model_config.get("npu_model_id"):
+            candidates.append(model_config["npu_model_id"])
+        candidates.extend(f"{ov_org}/{pt_model_name}-{suffix}" for suffix in NPU_PRECONVERTED_SUFFIXES)
+        for candidate in candidates:
+            if hub_api.repo_exists(candidate):
+                return candidate
+        return None
+
+    ov_model_hub_id = f"{ov_org}/{pt_model_name}-{precision.lower()}-ov"
+    return ov_model_hub_id if hub_api.repo_exists(ov_model_hub_id) else None
+
+
 def convert_and_compress_vlm(model_id, model_config, precision, use_preconverted=True):
     from pathlib import Path
     from IPython.display import Markdown, display
@@ -1593,15 +1605,11 @@ def convert_and_compress_vlm(model_id, model_config, precision, use_preconverted
         return model_dir
 
     if use_preconverted:
-        OV_ORG = "OpenVINO"
-        pt_model_name = pt_model_id.split("/")[-1]
-        ov_model_name = pt_model_name + f"-{precision.lower()}-ov"
-        ov_model_hub_id = f"{OV_ORG}/{ov_model_name}"
         import huggingface_hub as hf_hub
 
-        hub_api = hf_hub.HfApi()
-        if hub_api.repo_exists(ov_model_hub_id):
-            print(f"⌛Found preconverted {precision} {model_id} VLM. Downloading model started. It may takes some time.")
+        ov_model_hub_id = _find_preconverted_model_id(pt_model_id, precision, model_config)
+        if ov_model_hub_id:
+            print(f"⌛Found preconverted {precision} {model_id} VLM ({ov_model_hub_id}). Downloading model started. It may takes some time.")
             hf_hub.snapshot_download(ov_model_hub_id, local_dir=model_dir)
             print(f"✅ {precision} {model_id} VLM model downloaded and can be found in {model_dir}")
             _patch_video_preprocessor_config(model_dir, pt_model_id)
@@ -1664,15 +1672,11 @@ def convert_and_compress_model(model_id, model_config, precision, use_preconvert
             convert_tokenizer(pt_model_id, remote_code, model_dir)
         return model_dir
     if use_preconverted:
-        OV_ORG = "OpenVINO"
-        pt_model_name = pt_model_id.split("/")[-1]
-        ov_model_name = pt_model_name + f"-{precision.lower()}-ov"
-        ov_model_hub_id = f"{OV_ORG}/{ov_model_name}"
         import huggingface_hub as hf_hub
 
-        hub_api = hf_hub.HfApi()
-        if hub_api.repo_exists(ov_model_hub_id):
-            print(f"⌛Found preconverted {precision} {model_id}. Downloading model started. It may takes some time.")
+        ov_model_hub_id = _find_preconverted_model_id(pt_model_id, precision, model_config)
+        if ov_model_hub_id:
+            print(f"⌛Found preconverted {precision} {model_id} ({ov_model_hub_id}). Downloading model started. It may takes some time.")
             hf_hub.snapshot_download(ov_model_hub_id, local_dir=model_dir)
             print(f"✅ {precision} {model_id} model downloaded and can be found in {model_dir}")
             return model_dir
