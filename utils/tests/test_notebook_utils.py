@@ -296,3 +296,82 @@ def test_download_ir_model_preserves_query_and_fragment(xml_url, bin_url, tmp_pa
     assert download.call_args_list[0].kwargs == {"directory": tmp_path, "show_progress": False}
     assert download.call_args_list[1].args == (bin_url,)
     assert download.call_args_list[1].kwargs == {"directory": tmp_path}
+
+
+@pytest.fixture
+def isolated_kernel(monkeypatch):
+    """Undo the changes that setup_notebook_venv() makes to the running process."""
+    import os
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "executable", sys.executable)
+    monkeypatch.setattr(notebook_utils, "_venv_site_dirs", [])
+    monkeypatch.setattr(notebook_utils, "_parent_site_dirs", [])
+    monkeypatch.setattr(notebook_utils, "_processed_pth_files", set())
+    for name in ("PATH", "VIRTUAL_ENV"):
+        if name in os.environ:
+            monkeypatch.setenv(name, os.environ[name])
+        else:
+            monkeypatch.delenv(name, raising=False)
+
+
+def _fail_ensurepip(monkeypatch, error):
+    import venv
+
+    def setup_pip(self, context):
+        raise error
+
+    monkeypatch.setattr(venv.EnvBuilder, "_setup_pip", setup_pip)
+
+
+def test_setup_notebook_venv_without_ensurepip(monkeypatch, tmp_path, isolated_kernel):
+    import subprocess
+
+    _fail_ensurepip(monkeypatch, subprocess.CalledProcessError(1, ["python", "-m", "ensurepip"]))
+
+    venv_dir = setup_notebook_venv(venv_root=tmp_path / ".venv")
+
+    venv_python = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    assert venv_python.exists()
+    assert sys.executable == str(venv_python)
+    assert list(venv_dir.rglob("_notebook_parent_env.pth"))
+    # A second call reuses the environment instead of creating it again.
+    assert setup_notebook_venv(venv_root=tmp_path / ".venv") == venv_dir
+
+
+def test_setup_notebook_venv_without_ensurepip_system_exit(monkeypatch, tmp_path, isolated_kernel):
+    _fail_ensurepip(monkeypatch, SystemExit(1))
+
+    venv_dir = setup_notebook_venv(venv_root=tmp_path / ".venv")
+
+    assert (venv_dir / "pyvenv.cfg").is_file()
+
+
+def test_setup_notebook_venv_with_pip(monkeypatch, tmp_path, isolated_kernel):
+    venv_dir = setup_notebook_venv(venv_root=tmp_path / ".venv")
+
+    import subprocess
+
+    venv_python = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    assert subprocess.run([str(venv_python), "-m", "pip", "--version"], capture_output=True).returncode == 0
+
+
+def test_setup_notebook_venv_removes_broken_environment(monkeypatch, tmp_path, isolated_kernel):
+    import venv
+
+    _fail_ensurepip(monkeypatch, SystemExit(1))
+    original_create = venv.EnvBuilder.create
+
+    def create(self, env_dir):
+        if not self.with_pip:
+            Path(env_dir).mkdir(parents=True, exist_ok=True)
+            raise OSError("cannot create environment")
+        return original_create(self, env_dir)
+
+    monkeypatch.setattr(venv.EnvBuilder, "create", create)
+    venv_root = tmp_path / ".venv"
+
+    with pytest.raises(OSError, match="cannot create environment"):
+        setup_notebook_venv(venv_root=venv_root)
+
+    assert not venv_root.exists()
