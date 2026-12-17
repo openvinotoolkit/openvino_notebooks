@@ -466,10 +466,10 @@ def write_timestep_embedding_f32(source_path: str | Path, target_path: str | Pat
     """
     import os
     import shutil
-    import xml.etree.ElementTree as ET
+    import xml.etree.ElementTree as ET  # nosec B405 - parses local OpenVINO IR XML
 
     source_path, target_path = Path(source_path), Path(target_path)
-    tree = ET.parse(source_path)
+    tree = ET.parse(source_path)  # nosec B314
     marked = 0
     in_blocks = False
     for layer in tree.getroot().find("layers"):
@@ -543,13 +543,13 @@ def write_fused_balanced_ir(source_path: str | Path, target_path: str | Path, st
     """Mark the fused text tower and the timestep additions as precision-sensitive, sharing the source weights."""
     import os
     import shutil
-    import xml.etree.ElementTree as ET
+    import xml.etree.ElementTree as ET  # nosec B405 - parses local OpenVINO IR XML
 
     if steps != len(FUSED_TIME_ADDS):
         raise ValueError(f"Precision markers are defined for a {len(FUSED_TIME_ADDS)}-step fused graph, got {steps} steps")
     time_adds = set(FUSED_TIME_ADDS)
     source_path, target_path = Path(source_path), Path(target_path)
-    tree = ET.parse(source_path)
+    tree = ET.parse(source_path)  # nosec B314
     marked_text = marked_time = 0
     for layer in tree.getroot().find("layers"):
         name = layer.get("name", "")

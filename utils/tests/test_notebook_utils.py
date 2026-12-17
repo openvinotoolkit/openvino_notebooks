@@ -325,7 +325,7 @@ def _fail_ensurepip(monkeypatch, error):
 
 
 def test_setup_notebook_venv_without_ensurepip(monkeypatch, tmp_path, isolated_kernel):
-    import subprocess
+    import subprocess  # nosec B404 - only constructs CalledProcessError for a mocked failure
 
     _fail_ensurepip(monkeypatch, subprocess.CalledProcessError(1, ["python", "-m", "ensurepip"]))
 
@@ -350,10 +350,10 @@ def test_setup_notebook_venv_without_ensurepip_system_exit(monkeypatch, tmp_path
 def test_setup_notebook_venv_with_pip(monkeypatch, tmp_path, isolated_kernel):
     venv_dir = setup_notebook_venv(venv_root=tmp_path / ".venv")
 
-    import subprocess
+    import subprocess  # nosec B404 - invokes the temporary venv python with an argument list and no shell
 
     venv_python = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
-    assert subprocess.run([str(venv_python), "-m", "pip", "--version"], capture_output=True).returncode == 0
+    assert subprocess.run([str(venv_python), "-m", "pip", "--version"], capture_output=True).returncode == 0  # nosec B603
 
 
 def test_setup_notebook_venv_removes_broken_environment(monkeypatch, tmp_path, isolated_kernel):
