@@ -26,7 +26,7 @@ We will use CLIP model for zero-shot image classification. The result of model w
 ## Installation Instructions
 
 This is a self-contained example that relies solely on its own code.</br>
-The notebook installs the OpenVINO 2026.5 RC2 packages from the nightly wheel index and Optimum Intel from GitHub.
+The notebook uses OpenVINO >= 2026.5.0 and Optimum Intel >= 2.3.0.
 We recommend running the notebook in a virtual environment. You only need a Jupyter server to start.
 For details, please refer to [Installation Guide](../../README.md)..
 
