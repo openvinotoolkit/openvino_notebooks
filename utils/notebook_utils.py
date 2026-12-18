@@ -285,6 +285,7 @@ def download_file(
     :param timeout: Number of seconds before cancelling the connection attempt
     :return: path to downloaded file
     """
+    from tempfile import TemporaryDirectory
     from tqdm.notebook import tqdm_notebook
     import requests
     import urllib.parse
@@ -330,26 +331,25 @@ def download_file(
     # responses, since Content-length reflects the compressed size on the wire.
     response.raw.enforce_content_length = True
 
-    tmp_filepath = filepath.with_name(filepath.name + ".part")
     try:
-        with tqdm_notebook(
-            total=filesize,
-            unit="B",
-            unit_scale=True,
-            unit_divisor=1024,
-            desc=str(filename),
-            disable=not show_progress,
-        ) as progress_bar:
-            with open(tmp_filepath, "wb") as file_object:
-                for chunk in response.iter_content(chunk_size):
-                    file_object.write(chunk)
-                    progress_bar.update(len(chunk))
-                    progress_bar.refresh()
+        # Each writer needs a private staging path on the destination filesystem.
+        with TemporaryDirectory(dir=filepath.parent) as tmp_dir:
+            tmp_filepath = Path(tmp_dir) / "download.part"
+            with tqdm_notebook(
+                total=filesize,
+                unit="B",
+                unit_scale=True,
+                unit_divisor=1024,
+                desc=str(filename),
+                disable=not show_progress,
+            ) as progress_bar:
+                with open(tmp_filepath, "wb") as file_object:
+                    for chunk in response.iter_content(chunk_size):
+                        file_object.write(chunk)
+                        progress_bar.update(len(chunk))
+                        progress_bar.refresh()
 
-        tmp_filepath.replace(filepath)
-    except BaseException:
-        tmp_filepath.unlink(missing_ok=True)
-        raise
+            tmp_filepath.replace(filepath)
     finally:
         response.close()
 
