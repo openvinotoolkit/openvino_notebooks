@@ -43,15 +43,18 @@ def _add_venv_dll_directory(venv_dir: Path) -> str:
     return str(dll_dir)
 
 
+def _is_install_cell(result) -> bool:
+    raw_cell = getattr(getattr(result, "info", None), "raw_cell", "")
+    return any(marker in raw_cell for marker in ("%pip", "!pip", "-m pip", "pip_install("))
+
+
 def _load_venv_pth_files(result=None, *_):
     """
     Process `.pth` files (e.g. editable installs) added to the active notebook virtual environment
     after install cells. Registered as IPython `post_run_cell` callback by `setup_notebook_venv()`.
     """
-    if result is not None:
-        raw_cell = getattr(getattr(result, "info", None), "raw_cell", "")
-        if not any(marker in raw_cell for marker in ("%pip", "!pip", "-m pip", "pip_install(")):
-            return
+    if result is not None and not _is_install_cell(result):
+        return
 
     import importlib
     import importlib.machinery
@@ -76,6 +79,36 @@ def _load_venv_pth_files(result=None, *_):
         sys.meta_path[:] = [f for f in sys.meta_path if f not in new_finders]
         insert_at = next((i for i, f in enumerate(sys.meta_path) if f is importlib.machinery.PathFinder), len(sys.meta_path))
         sys.meta_path[insert_at:insert_at] = new_finders
+    importlib.invalidate_caches()
+
+
+def _install_venv_openvino(result=None, *_):
+    """
+    Install OpenVINO into the active notebook virtual environment when OpenVINO GenAI was installed there, but pip left
+    OpenVINO in the environment running the kernel because that version already satisfied the requirement.
+    OpenVINO GenAI loads OpenVINO libraries from `../openvino/libs` next to its own package, so it cannot be imported
+    from such a split installation. Registered as IPython `post_run_cell` callback by `setup_notebook_venv()`.
+    """
+    if result is not None and not _is_install_cell(result):
+        return
+
+    import importlib
+    import importlib.metadata
+    import subprocess  # nosec - disable B404:import-subprocess check
+
+    if not any((Path(d) / "openvino_genai").is_dir() and not (Path(d) / "openvino").is_dir() for d in _venv_site_dirs):
+        return
+    try:
+        version = importlib.metadata.version("openvino")
+    except importlib.metadata.PackageNotFoundError:
+        return
+
+    print(f"Installing openvino=={version} into the notebook virtual environment next to openvino-genai")
+    # `--ignore-installed`, because pip would otherwise keep using the same version from the kernel environment
+    subprocess.run(  # nosec B603 - fixed pip command with the version of an installed package
+        [sys.executable, "-m", "pip", "install", "-q", "--no-deps", "--ignore-installed", f"openvino=={version}"],
+        check=True,
+    )
     importlib.invalidate_caches()
 
 
@@ -165,8 +198,10 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
         ipython = get_ipython()
     except ImportError:
         ipython = None
-    if ipython is not None and _load_venv_pth_files not in ipython.events.callbacks["post_run_cell"]:
-        ipython.events.register("post_run_cell", _load_venv_pth_files)
+    if ipython is not None:
+        for callback in (_load_venv_pth_files, _install_venv_openvino):
+            if callback not in ipython.events.callbacks["post_run_cell"]:
+                ipython.events.register("post_run_cell", callback)
 
     print(f"Using virtual environment: {venv_dir}")
     return venv_dir

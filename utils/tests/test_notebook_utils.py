@@ -250,6 +250,34 @@ def test_load_venv_pth_files_scans_install_cells(monkeypatch, tmp_path, cell):
     addpackage.assert_called_once_with(str(tmp_path), "editable.pth", None)
 
 
+@pytest.mark.parametrize("venv_packages", [["openvino_genai"], ["openvino_genai", "openvino"], ["openvino_tokenizers"]])
+def test_install_venv_openvino_completes_split_genai_installation(monkeypatch, tmp_path, venv_packages):
+    for package in venv_packages:
+        (tmp_path / package).mkdir()
+    monkeypatch.setattr(notebook_utils, "_venv_site_dirs", [str(tmp_path)])
+    monkeypatch.setattr(sys, "executable", "/venv/bin/python")
+    result = SimpleNamespace(info=SimpleNamespace(raw_cell='%pip install "openvino-genai>=2026.5"'))
+
+    with patch("importlib.metadata.version", return_value="2026.5.1"), patch("subprocess.run") as run:
+        notebook_utils._install_venv_openvino(result)
+
+    if venv_packages == ["openvino_genai"]:
+        run.assert_called_once_with(["/venv/bin/python", "-m", "pip", "install", "-q", "--no-deps", "--ignore-installed", "openvino==2026.5.1"], check=True)
+    else:
+        run.assert_not_called()
+
+
+def test_install_venv_openvino_skips_non_install_cells(monkeypatch, tmp_path):
+    (tmp_path / "openvino_genai").mkdir()
+    monkeypatch.setattr(notebook_utils, "_venv_site_dirs", [str(tmp_path)])
+    result = SimpleNamespace(info=SimpleNamespace(raw_cell="import openvino_genai"))
+
+    with patch("subprocess.run") as run:
+        notebook_utils._install_venv_openvino(result)
+
+    run.assert_not_called()
+
+
 def test_download_file_accepts_gzip_response(tmp_path):
     content = b"model data" * 100
     response = MagicMock()
