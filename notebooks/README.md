@@ -4,6 +4,8 @@
 
 ## AI Trends
 
+- [KAIROS action generation with OpenVINO](./kairos-action-generation/kairos-action-generation.ipynb)
+
 - [Video generation with ZeroScope and OpenVINO](./zeroscope-text2video/zeroscope-text2video.ipynb)
 - [Text-to-image generation with Z-Image-Turbo and OpenVINO](./z-image-turbo/z-image-turbo.ipynb)
 - [YOLOE-26 Open-Vocabulary Detection and Segmentation with OpenVINO™](./yolov26-optimization/yoloe-26-open-vocabulary.ipynb)
