@@ -34,6 +34,23 @@ their results use distinct config IDs and older nights have no history for them.
 The files are described by JSON Schemas in [`schema/`](./schema): `nightly-report.schema.json` (the dashboard contract),
 `fragment.schema.json` and `plan.schema.json` (internal).
 
+### Opt-in failure cell logging
+
+Run `validate_notebooks.py --log_cell_on_failure` to include the last-reported cell's **CI-patched source** in console output
+and, when `--dashboard_dir` is used, its existing notebook log. The flag is off by default; reusable Unix/Windows workflows
+expose the same boolean input, and the nightly workflow enables it explicitly. It does not change execution, timeout limits,
+termination, or exit-status policy. In particular, the existing timeout-only success exit status is unchanged.
+
+On abnormal exit, a `[validate_notebooks cell]` block reports the zero-based index (counting markdown and empty cells), position,
+cell type, return code, approximate time since the marker was received, and line-numbered source. Source is limited to 80 lines /
+16 KiB, with explicit truncation; the dashboard's `cell_source_excerpt` for kernel deaths and timeouts retains its 40-line / 8-KiB cap.
+The marker identifies the **last-reported cell**, not the precise failing statement or the reason for a crash. Missing markers,
+non-executable cells, and Treon's appended unittest/doctest cells are reported without guessing source.
+
+Full retained logs are in each `nightly-fragment-*` artifact under `logs/`; `nightly-dashboard-data` contains excerpts, not those
+full logs. Patched notebooks stored in `test_report-*` contain source but no executed outputs. This option does not stream
+notebook outputs or recover Python/native stacks.
+
 ## Ingestion by the dashboard (pull model)
 
 1. List the artifacts:

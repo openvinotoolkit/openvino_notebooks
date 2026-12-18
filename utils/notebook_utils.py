@@ -95,6 +95,7 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
     :return: Absolute path to the virtual environment.
     """
     import os
+    import shutil
     import site
     import subprocess  # nosec - disable B404:import-subprocess check
     import sysconfig
@@ -126,7 +127,17 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
         venv_base, venv_site_dirs = query_venv()
     if venv_base != kernel_base:
         print(f"Creating virtual environment in {venv_dir} based on Python {kernel_base[0]} from {kernel_base[1]}")
-        venv.EnvBuilder(clear=True, with_pip=True).create(venv_dir)
+        try:
+            venv.EnvBuilder(clear=True, with_pip=True).create(venv_dir)
+        except (subprocess.CalledProcessError, SystemExit):
+            # Debian-based Python builds (e.g. on Google Colab) do not ship ensurepip.
+            # The pip of the parent environment stays reachable through the .pth file written below,
+            # so create the environment without its own pip instead of failing.
+            try:
+                venv.EnvBuilder(clear=True, with_pip=False).create(venv_dir)
+            except BaseException:
+                shutil.rmtree(venv_dir, ignore_errors=True)
+                raise
         venv_base, venv_site_dirs = query_venv()
 
     # Unlike `system_site_packages`, this also exposes packages of a parent virtual environment running the kernel.
@@ -625,7 +636,9 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
             f"min index {int(unique_values.min())}, max index {int(unique_values.max())}."
         )
 
-    result = result.astype(np.uint8)
+    # Only the binary contour masks need uint8. Class IDs can exceed 255.
+    if not np.issubdtype(result.dtype, np.integer):
+        result = result.astype(np.intp)
 
     contour_mode = cv2.RETR_EXTERNAL if remove_holes else cv2.RETR_TREE
     mask = np.zeros((result.shape[0], result.shape[1], 3), dtype=np.uint8)
