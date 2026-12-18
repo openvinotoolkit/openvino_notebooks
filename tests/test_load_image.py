@@ -50,9 +50,7 @@ def test_load_image_downloads_and_saves_valid_image(tmp_path, monkeypatch):
 def test_load_image_caches_in_a_new_directory(tmp_path):
     _, encoded = cv2.imencode(".png", np.zeros((4, 4, 3), dtype="uint8"))
     destination = tmp_path / "new" / "img.png"
-    with patch(
-        "requests.get", return_value=make_response(200, encoded.tobytes())
-    ) as get:
+    with patch("requests.get", return_value=make_response(200, encoded.tobytes())) as get:
         load_image(str(destination), "https://example.com/ok.png")
         load_image(str(destination), "https://example.com/ok.png")
     assert destination.exists()
