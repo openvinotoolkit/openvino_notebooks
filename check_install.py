@@ -1,3 +1,4 @@
+import importlib.util
 import os
 import subprocess  # nosec - disable B404:import-subprocess check
 import sys
@@ -65,12 +66,8 @@ SUPPORTED_PYTHON_VERSION = PYTHON_VERSION.major == 3 and (PYTHON_VERSION.minor >
 GLOBAL_OPENVINO_INSTALLED = "openvino_202" in os.environ.get("LD_LIBRARY_PATH", "") + ":".join(sys.path)
 
 
-try:
-    import openvino
-
-    PIP_OPENVINO_INSTALLED = True
-except ImportError:
-    PIP_OPENVINO_INSTALLED = False
+# Look for the package without importing it, so that a broken installation is not reported as a missing one
+PIP_OPENVINO_INSTALLED = importlib.util.find_spec("openvino") is not None
 
 try:
     import openvino
@@ -95,22 +92,17 @@ if KERNEL_INSTALLED:
     print(f"Jupyter kernel Python executable: {KERNEL_PYTHON}")
     print("Jupyter kernel Python and OpenVINO environment Python match: " f"{show_supported(CORRECT_KERNEL_PYTHON)}")
 print(f"Python version: {PYTHON_VERSION.major}.{PYTHON_VERSION.minor} " f"{show_supported(SUPPORTED_PYTHON_VERSION)}")
-print(f"OpenVINO pip package installed: {show_supported(PIP_OPENVINO_INSTALLED)}")
-print(f"OpenVINO import succeeds: {show_supported(OPENVINO_IMPORT)}")
+if PIP_OPENVINO_INSTALLED:
+    print(f"OpenVINO pip package installed: {show_supported(PIP_OPENVINO_INSTALLED)}")
+    print(f"OpenVINO import succeeds: {show_supported(OPENVINO_IMPORT)}")
+else:
+    print("OpenVINO pip package: not in this environment. This is expected, each notebook installs OpenVINO into its own environment.")
 print(f"OpenVINO not installed globally: {show_supported(not GLOBAL_OPENVINO_INSTALLED)}")
 
 print(f"No broken requirements: {show_supported(NO_BROKEN_REQUIREMENTS)}")
 print()
 
-if not PIP_OPENVINO_INSTALLED:
-    print(
-        "The OpenVINO PIP package is not installed in this environment. Please\n"
-        "follow the README in the same directory as this check_install script or\n"
-        "at https://github.com/openvinotoolkit/openvino_notebooks to install OpenVINO."
-    )
-    sys.exit(0)
-
-if not OPENVINO_IMPORT and OS != "win32" and not GLOBAL_OPENVINO_INSTALLED:
+if PIP_OPENVINO_INSTALLED and not OPENVINO_IMPORT and OS != "win32" and not GLOBAL_OPENVINO_INSTALLED:
     print("OpenVINO is installed, but importing fails. This is likely due to a missing\n" "libpython.so library for the Python version you are using.\n")
     if OS == "linux":
         print(
@@ -128,7 +120,13 @@ if not IN_OPENVINO_ENV:
         "in the README to install and activate the `openvino_env` environment.\n"
     )
 
-if not CORRECT_KERNEL_PYTHON:
+if not KERNEL_INSTALLED:
+    print(
+        "There is no Jupyter kernel named `openvino_env`. This may not be an issue.\n"
+        "If your notebooks do not use this environment, install the kernel with:\n"
+        "`python -m ipykernel install --user --name openvino_env`"
+    )
+elif not CORRECT_KERNEL_PYTHON:
     print(
         "The Python version in openvino_env does not match the openvino_env Jupyter kernel.\n"
         "This may not be an issue. If you experience issues, please follow the instructions\n"
@@ -183,8 +181,7 @@ if not NO_BROKEN_REQUIREMENTS:
 print()
 if (
     IN_OPENVINO_ENV
-    and PIP_OPENVINO_INSTALLED
-    and OPENVINO_IMPORT
+    and (OPENVINO_IMPORT or not PIP_OPENVINO_INSTALLED)
     and SUPPORTED_PYTHON_VERSION
     and KERNEL_INSTALLED
     and CORRECT_KERNEL_PYTHON
