@@ -45,3 +45,56 @@ def test_load_image_downloads_and_saves_valid_image(tmp_path, monkeypatch):
         image = load_image("img.png", "https://example.com/ok.png")
     assert image.shape == (4, 4, 3)
     assert (tmp_path / "img.png").exists()
+
+
+def test_load_image_creates_missing_nested_parent_and_reuses_cache(tmp_path):
+    image_path = tmp_path / "nested" / "sub_dir" / "img.png"
+
+    _, encoded = cv2.imencode(
+        ".png",
+        np.zeros((4, 4, 3), dtype="uint8"),
+    )
+
+    with patch(
+        "requests.get",
+        return_value=make_response(200, encoded.tobytes()),
+    ) as mock_get:
+        image = load_image(
+            str(image_path),
+            "https://example.com/ok.png",
+        )
+
+        cached_image = load_image(
+            str(image_path),
+            "https://example.com/ok.png",
+        )
+
+    assert image.shape == (4, 4, 3)
+    assert np.array_equal(image, cached_image)
+    assert image_path.exists()
+    mock_get.assert_called_once()
+
+
+def test_load_image_raises_runtime_error_when_imwrite_fails(tmp_path):
+    image_path = tmp_path / "nested" / "img.png"
+
+    _, encoded = cv2.imencode(
+        ".png",
+        np.zeros((4, 4, 3), dtype="uint8"),
+    )
+
+    with (
+        patch(
+            "requests.get",
+            return_value=make_response(200, encoded.tobytes()),
+        ),
+        patch("cv2.imwrite", return_value=False) as mock_imwrite,
+    ):
+        with pytest.raises(RuntimeError, match="Failed to save image"):
+            load_image(
+                str(image_path),
+                "https://example.com/ok.png",
+            )
+
+    mock_imwrite.assert_called_once()
+    assert not image_path.exists()

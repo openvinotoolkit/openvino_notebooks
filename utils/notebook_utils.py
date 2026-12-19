@@ -278,7 +278,8 @@ def load_image(name: str, url: str = None):
     import numpy as np
     import requests
 
-    if not Path(name).exists():
+    path = Path(name)
+    if not path.exists():
         if url is None:
             raise ValueError(f"'{name}' does not exist locally and no `url` was given to download it from.")
         # Set User-Agent to Mozilla because some websites block
@@ -289,9 +290,12 @@ def load_image(name: str, url: str = None):
         image = cv2.imdecode(array, cv2.IMREAD_COLOR)  # Match the cached image BGR format.
         if image is None:
             raise ValueError(f"Could not decode an image from {url}. The URL may not point to a valid image file.")
-        cv2.imwrite(name, image)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(str(path), image):
+            raise RuntimeError(f"Failed to save image to '{path}'.")
+
     else:
-        image = cv2.imread(name)
+        image = cv2.imread(str(path))
 
     return image
 
