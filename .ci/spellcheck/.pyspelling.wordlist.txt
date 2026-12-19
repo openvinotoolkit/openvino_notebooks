@@ -1092,6 +1092,7 @@ ROIs
 rollout
 RoPE
 ROUGE
+RTF
 Ruizhongtai
 Runtime
 runtime
