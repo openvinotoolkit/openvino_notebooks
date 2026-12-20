@@ -52,7 +52,10 @@ def handle_user_message(message, history):
       None
     """
     # Append the user's message to the conversation history
-    return "", history + [[message, ""]]
+    return "", (history or []) + [
+        {"role": "user", "content": message},
+        {"role": "assistant", "content": ""},
+    ]
 
 
 def make_demo(run_fn: Callable, stop_fn: Callable, title: str = "OpenVINO Chatbot", language: str = "English"):
@@ -64,7 +67,7 @@ def make_demo(run_fn: Callable, stop_fn: Callable, title: str = "OpenVINO Chatbo
     ) as demo:
         conversation_id = gr.State(get_uuid)
         gr.Markdown(f"""<h1><center>{title}</center></h1>""")
-        chatbot = gr.Chatbot(height=500)
+        chatbot = gr.Chatbot(type="messages", height=500)
         with gr.Row():
             with gr.Column():
                 msg = gr.Textbox(
@@ -173,5 +176,5 @@ def make_demo(run_fn: Callable, stop_fn: Callable, title: str = "OpenVINO Chatbo
             cancels=[submit_event, submit_click_event],
             queue=False,
         )
-        clear.click(lambda: None, None, chatbot, queue=False)
+        clear.click(lambda: [], None, chatbot, queue=False)
     return demo
