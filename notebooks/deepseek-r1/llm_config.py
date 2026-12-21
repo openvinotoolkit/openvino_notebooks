@@ -182,6 +182,30 @@ def get_llm_selection_widget(
     return form, lang_dropdown, model_dropdown, compression_dropdown, preconverted_checkbox
 
 
+NPU_PRECONVERTED_SUFFIXES = ("int4-gq-ov", "int4-cw-ov", "nf4-ov", "int4-npu-ov")
+
+
+def _find_preconverted_model_id(pt_model_id, precision, model_config=None):
+    import huggingface_hub as hf_hub
+
+    ov_org = "OpenVINO"
+    pt_model_name = pt_model_id.split("/")[-1]
+    hub_api = hf_hub.HfApi()
+
+    if precision == "INT4-NPU":
+        candidates = []
+        if model_config and model_config.get("npu_model_id"):
+            candidates.append(model_config["npu_model_id"])
+        candidates.extend(f"{ov_org}/{pt_model_name}-{suffix}" for suffix in NPU_PRECONVERTED_SUFFIXES)
+        for candidate in candidates:
+            if hub_api.repo_exists(candidate):
+                return candidate
+        return None
+
+    ov_model_hub_id = f"{ov_org}/{pt_model_name}-{precision.lower()}-ov"
+    return ov_model_hub_id if hub_api.repo_exists(ov_model_hub_id) else None
+
+
 def convert_and_compress_model(model_id, model_config, precision, use_preconverted=False):
     from pathlib import Path
     from IPython.display import Markdown, display
@@ -197,15 +221,11 @@ def convert_and_compress_model(model_id, model_config, precision, use_preconvert
         print(f"✅ {precision} {model_id} model already converted and can be found in {model_dir}")
         return model_dir
     if use_preconverted:
-        OV_ORG = "OpenVINO"
-        pt_model_name = pt_model_id.split("/")[-1]
-        ov_model_name = pt_model_name + f"-{precision.lower()}-ov"
-        ov_model_hub_id = f"{OV_ORG}/{ov_model_name}"
         import huggingface_hub as hf_hub
 
-        hub_api = hf_hub.HfApi()
-        if hub_api.repo_exists(ov_model_hub_id):
-            print(f"⌛Found preconverted {precision} {model_id}. Downloading model started. It may takes some time.")
+        ov_model_hub_id = _find_preconverted_model_id(pt_model_id, precision, model_config)
+        if ov_model_hub_id:
+            print(f"⌛Found preconverted {precision} {model_id} ({ov_model_hub_id}). Downloading model started. It may takes some time.")
             hf_hub.snapshot_download(ov_model_hub_id, local_dir=model_dir)
             print(f"✅ {precision} {model_id} model downloaded and can be found in {model_dir}")
             return model_dir
