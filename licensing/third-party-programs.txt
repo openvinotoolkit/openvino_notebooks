@@ -12,6 +12,16 @@ or other similarly-named text file.
 Third party programs and their corresponding required notices and/or license
 terms are listed below.
 
+KAIROS (https://github.com/DAXIAORobotics/kairos)
+Source revision: 445ae86ec917867a2c61ccfc6d3e4c4f7f8fc7da (PR #63).
+License: Apache License, Version 2.0. The complete license terms are reproduced
+in section 1 below and also apply to the KAIROS-derived material.
+The action export adapters in notebooks/kairos-action-generation/export_kairos.py
+and the source context and modifications in kairos-notebook.patch derive from
+KAIROS. The patch contains modifications for OpenVINO inference, model loading,
+timing, simulator orchestration and completed-episode accounting.
+No KAIROS model weights or LIBERO-Plus source code are included.
+
 -------------------------------------------------------------
 
 1. TensorFlow Docs (https://github.com/tensorflow/docs)
