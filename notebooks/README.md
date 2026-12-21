@@ -255,6 +255,7 @@
 - [Voice tone cloning with OpenVoice2 and MeloTTS for Text-to-Speech by OpenVINO](./openvoice2-and-melotts/openvoice2-and-melotts.ipynb)
 - [Voice tone cloning with OpenVoice and OpenVINO](./openvoice/openvoice.ipynb)
 - [Universal Segmentation with OneFormer and OpenVINO](./oneformer-segmentation/oneformer-segmentation.ipynb)
+- [OmniXtreme Humanoid Control with OpenVINO](./omnixtreme/omnixtreme.ipynb)
 - [OmniVoice Text-to-Speech with OpenVINO™](./omnivoice/omnivoice.ipynb)
 - [Screen Parsing with OmniParser-v2.0 and OpenVINO](./omniparser/omniparser.ipynb)
 - [PDF converting with olmOCR model and OpenVINO](./olmocr-pdf-vlm/olmocr-pdf-vlm.ipynb)
