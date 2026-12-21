@@ -17,7 +17,7 @@ More details can be found in the original [repository](https://github.com/QwenLM
 In this tutorial, we will:
 1. Install required dependencies
 2. Export a Qwen3-TTS model with Optimum Intel
-3. Generate speech using OpenVINO GenAI's `Text2SpeechPipeline` with CustomVoice, VoiceDesign, or Base voice cloning
+3. Generate speech using `Text2SpeechPipeline` from OpenVINO GenAI with CustomVoice, VoiceDesign, or Base voice cloning
 4. Build an interactive Gradio demo for text-to-speech
 
 
@@ -25,7 +25,7 @@ In this tutorial, we will:
 
 The notebook installs the export and inference dependencies in its own virtual environment. It exports to a new `-genai-ov` directory instead of reusing IR files created by the previous notebook-specific exporter.
 
-Select CPU, GPU, or AUTO on a system with a GPU. The notebook disables startup and runtime fallbacks for AUTO to support state resets in the GenAI pipeline.
+Select CPU, GPU, or AUTO on a system with a GPU. The notebook disables fallback at startup and during inference for AUTO so the GenAI pipeline can reset its model state.
 
 We recommend running the notebook in a virtual environment. You only need a Jupyter server to start.
 For details, please refer to [Installation Guide](https://github.com/openvinotoolkit/openvino_notebooks/blob/latest/README.md#-installation-guide).
