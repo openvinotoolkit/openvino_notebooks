@@ -1,3 +1,5 @@
+import sys
+
 from llama_index.core.base.embeddings.base import (
     DEFAULT_EMBED_BATCH_SIZE,
     BaseEmbedding,
@@ -13,7 +15,6 @@ from llama_index.core.instrumentation.events.rerank import (
     ReRankStartEvent,
 )
 from llama_index.core.schema import MetadataMode, NodeWithScore, QueryBundle
-from llama_index.core.instrumentation import get_dispatcher
 
 dispatcher = get_dispatcher(__name__)
 
@@ -101,7 +102,7 @@ class OpenVINOGenAIEmbedding(BaseEmbedding):
 
 class OpenVINOGenAIReranking(BaseNodePostprocessor):
     model_id_or_path: str = Field(description="Huggingface model id or local path.")
-    top_n: int = Field(description="Number of nodes to return sorted by score.")
+    top_n: int = Field(ge=0, description="Number of nodes to return sorted by score.")
     keep_retrieval_score: bool = Field(
         default=False,
         description="Whether to keep the retrieval score in metadata.",
@@ -126,7 +127,9 @@ class OpenVINOGenAIReranking(BaseNodePostprocessor):
         super().__init__(top_n=top_n, max_length=max_length, model_id_or_path=model_id_or_path, device=device, keep_retrieval_score=keep_retrieval_score)
 
         config = openvino_genai.TextRerankPipeline.Config()
-        config.top_n = top_n
+        # Apply the mutable LlamaIndex limit after inference so the notebook's
+        # rerank slider can change it without reconstructing the pipeline.
+        config.top_n = sys.maxsize
         if max_length:
             config.max_length = max_length
 
@@ -170,13 +173,16 @@ class OpenVINOGenAIReranking(BaseNodePostprocessor):
         ) as event:
             outputs = self._ov_pipe.rerank(query_bundle.query_str, nodes_text_list)
 
-            for node, score in zip(nodes, outputs):
+            reranked_nodes = []
+            for index, score in outputs[: self.top_n]:
+                node = nodes[index]
                 if self.keep_retrieval_score:
                     # keep the retrieval score in metadata
                     node.node.metadata["retrieval_score"] = node.score
                 node.score = score
+                reranked_nodes.append(node)
 
-            event.on_end(payload={EventPayload.NODES: nodes})
+            event.on_end(payload={EventPayload.NODES: reranked_nodes})
 
-        dispatcher.event(ReRankEndEvent(nodes=nodes))
-        return nodes
+        dispatcher.event(ReRankEndEvent(nodes=reranked_nodes))
+        return reranked_nodes

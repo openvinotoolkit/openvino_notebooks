@@ -3,22 +3,20 @@ Gradio helper for Qwen3-TTS with OpenVINO.
 Based on the official Qwen3-TTS demo: https://huggingface.co/spaces/Qwen/Qwen3-TTS
 """
 
-import io
 import time
-import base64
-import tempfile
-from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple, Union
+from math import gcd
 
-import numpy as np
 import gradio as gr
-from scipy.io.wavfile import write as wav_write
+import numpy as np
+import openvino as ov
+from scipy.signal import resample_poly
 
 # Supported speakers for CustomVoice model
 SPEAKERS = ["Aiden", "Dylan", "Eric", "Ono_anna", "Ryan", "Serena", "Sohee", "Uncle_fu", "Vivian"]
 
 # Supported languages
-LANGUAGES = ["Auto", "Chinese", "English", "Japanese", "Korean", "French", "German", "Spanish", "Portuguese", "Russian"]
+LANGUAGES = ["Auto", "Chinese", "English", "Japanese", "Korean", "French", "German", "Spanish", "Portuguese", "Russian", "Italian"]
+REFERENCE_SAMPLE_RATE = 24000
 
 
 def _normalize_audio(wav, eps=1e-12, clip=True):
@@ -56,31 +54,43 @@ def _audio_to_tuple(audio):
 
     if isinstance(audio, tuple) and len(audio) == 2 and isinstance(audio[0], int):
         sr, wav = audio
-        wav = _normalize_audio(wav)
         return wav, int(sr)
 
     if isinstance(audio, dict) and "sampling_rate" in audio and "data" in audio:
-        sr = int(audio["sampling_rate"])
-        wav = _normalize_audio(audio["data"])
-        return wav, sr
+        return audio["data"], int(audio["sampling_rate"])
 
     return None
 
 
-def save_audio(audio_data: np.ndarray, sample_rate: int) -> str:
-    """Save audio to temporary file and return path."""
-    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as f:
-        wav_write(f.name, sample_rate, audio_data)
-        return f.name
+def prepare_reference_audio(waveform, sample_rate):
+    """Convert mono or stereo reference audio to a 24 kHz mono tensor for GenAI."""
+    waveform = _normalize_audio(waveform)
+    if sample_rate <= 0 or not waveform.size or not np.isfinite(waveform).all():
+        raise ValueError("Reference audio must contain valid samples and a positive sample rate.")
+    if sample_rate != REFERENCE_SAMPLE_RATE:
+        divisor = gcd(sample_rate, REFERENCE_SAMPLE_RATE)
+        waveform = resample_poly(waveform, REFERENCE_SAMPLE_RATE // divisor, sample_rate // divisor)
+    return ov.Tensor(np.ascontiguousarray(waveform, dtype=np.float32))
 
 
-def make_demo(ov_model, model_type: str = "custom_voice"):
+def get_audio_output(result):
+    """Return a single generated waveform and its sample rate."""
+    if len(result.speeches) != 1:
+        raise ValueError("Expected one generated waveform.")
+    waveform = np.array(result.speeches[0].data).reshape(-1)
+    if not waveform.size or not np.isfinite(waveform).all():
+        raise ValueError("The pipeline returned empty or invalid audio.")
+    return result.output_sample_rate, waveform
+
+
+def make_demo(pipe, model_type: str = "custom_voice", supports_style: bool = True):
     """
     Create Gradio demo for Qwen3-TTS with OpenVINO.
 
     Args:
-        ov_model: OVQwen3TTSModel instance
+        pipe: OpenVINO GenAI Text2SpeechPipeline instance
         model_type: Model type - "custom_voice", "base", or "voice_design"
+        supports_style: Whether the CustomVoice checkpoint supports style instructions
 
     Returns:
         Gradio Blocks demo
@@ -96,17 +106,19 @@ def make_demo(ov_model, model_type: str = "custom_voice"):
         try:
             start_time = time.time()
 
-            wavs, sr = ov_model.generate_custom_voice(
-                text=text.strip(),
-                language=language if language != "Auto" else None,
+            result = pipe.generate(
+                text.strip(),
+                None,
+                language=language or "Auto",
                 speaker=speaker.lower().replace(" ", "_"),
-                instruct=instruct.strip() if instruct else None,
+                instruct=instruct.strip() if supports_style and instruct else "",
                 non_streaming_mode=True,
                 max_new_tokens=2048,
             )
 
             inference_time = time.time() - start_time
-            audio_duration = len(wavs[0]) / sr
+            sr, waveform = get_audio_output(result)
+            audio_duration = len(waveform) / sr
 
             status = (
                 f"✓ Generation completed!\n"
@@ -115,7 +127,7 @@ def make_demo(ov_model, model_type: str = "custom_voice"):
                 f"RTF: {inference_time/max(audio_duration, 0.1):.3f}"
             )
 
-            return (sr, wavs[0]), status
+            return (sr, waveform), status
         except Exception as e:
             return None, f"Error: {type(e).__name__}: {e}"
 
@@ -134,17 +146,22 @@ def make_demo(ov_model, model_type: str = "custom_voice"):
         try:
             start_time = time.time()
 
-            wavs, sr = ov_model.generate_voice_clone(
-                text=target_text.strip(),
-                language=language if language != "Auto" else None,
-                ref_audio=audio_tuple,
-                ref_text=ref_text.strip() if ref_text else None,
-                x_vector_only_mode=use_xvector_only,
+            ref_waveform, ref_sample_rate = audio_tuple
+            properties = {"ref_audio": prepare_reference_audio(ref_waveform, ref_sample_rate)}
+            if not use_xvector_only:
+                properties["ref_text"] = ref_text.strip()
+            result = pipe.generate(
+                target_text.strip(),
+                None,
+                language=language or "Auto",
+                non_streaming_mode=False,
                 max_new_tokens=2048,
+                **properties,
             )
 
             inference_time = time.time() - start_time
-            audio_duration = len(wavs[0]) / sr
+            sr, waveform = get_audio_output(result)
+            audio_duration = len(waveform) / sr
 
             status = (
                 f"✓ Voice clone completed!\n"
@@ -153,7 +170,7 @@ def make_demo(ov_model, model_type: str = "custom_voice"):
                 f"RTF: {inference_time/max(audio_duration, 0.1):.3f}"
             )
 
-            return (sr, wavs[0]), status
+            return (sr, waveform), status
         except Exception as e:
             return None, f"Error: {type(e).__name__}: {e}"
 
@@ -167,16 +184,18 @@ def make_demo(ov_model, model_type: str = "custom_voice"):
         try:
             start_time = time.time()
 
-            wavs, sr = ov_model.generate_voice_design(
-                text=text.strip(),
-                language=language if language != "Auto" else None,
+            result = pipe.generate(
+                text.strip(),
+                None,
+                language=language or "Auto",
                 instruct=voice_description.strip(),
                 non_streaming_mode=True,
                 max_new_tokens=2048,
             )
 
             inference_time = time.time() - start_time
-            audio_duration = len(wavs[0]) / sr
+            sr, waveform = get_audio_output(result)
+            audio_duration = len(waveform) / sr
 
             status = (
                 f"✓ Voice design completed!\n"
@@ -185,7 +204,7 @@ def make_demo(ov_model, model_type: str = "custom_voice"):
                 f"RTF: {inference_time/max(audio_duration, 0.1):.3f}"
             )
 
-            return (sr, wavs[0]), status
+            return (sr, waveform), status
         except Exception as e:
             return None, f"Error: {type(e).__name__}: {e}"
 
@@ -203,10 +222,10 @@ def make_demo(ov_model, model_type: str = "custom_voice"):
         gr.Markdown("""
 # Qwen3-TTS with OpenVINO
 
-**Accelerated by OpenVINO™ Runtime**
+**Powered by OpenVINO™ GenAI**
 
 Qwen3-TTS is a state-of-the-art text-to-speech model that supports multiple languages and speakers.
-This demo uses OpenVINO for accelerated inference on CPU, GPU, or NPU.
+This demo uses the OpenVINO GenAI text-to-speech pipeline.
 
 **Features:**
 - Multi-language TTS (Chinese, English, Japanese, Korean, and more)
@@ -244,6 +263,7 @@ This demo uses OpenVINO for accelerated inference on CPU, GPU, or NPU.
                         label="Style Instruction (Optional)",
                         lines=2,
                         placeholder="e.g., Speak in a cheerful and energetic tone",
+                        visible=supports_style,
                     )
                     tts_btn = gr.Button("Generate Speech", variant="primary")
 

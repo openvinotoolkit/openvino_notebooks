@@ -1,4 +1,5 @@
 import hashlib
+import json
 import random
 import re
 import time
@@ -17,6 +18,8 @@ from nightly_report.constants import (
     Status,
 )
 from nightly_report.error_parser import analyze_failure, classify, compute_signature, normalize_message, parse_log, strip_ansi
+from nightly_report.fragment import cap_log_file
+from validate_notebooks import NotebookCellDiagnostics
 
 LOGS_DIR = Path(__file__).resolve().parent / "fixtures" / "logs"
 
@@ -62,6 +65,69 @@ def cell_error_log(source, traceback, streams=None, before=(), after=(), noteboo
     lines += ["0 succeeded, 1 failed, out of 1 notebooks tested.", "-" * 71, ""]
     lines += list(after)
     return "\n".join(lines) + "\n"
+
+
+@pytest.mark.parametrize(
+    "log,status",
+    [
+        ("Start executing cell 1\nDeadKernelError: Kernel died\n", Status.FAILED),
+        ("Start executing cell 1\n[validate_notebooks] Timeout reached (30s), process killed\n", Status.TIMEOUT),
+        (cell_error_log(["actual_error()"], ipython_traceback("ValueError", "bad"), before=["Start executing cell 1"]), Status.FAILED),
+    ],
+    ids=["kernel-death", "timeout", "ordinary-cell-error"],
+)
+@pytest.mark.parametrize("complete", [True, False], ids=["complete", "interrupted"])
+def test_diagnostic_source_does_not_change_failure_analysis(tmp_path, log, status, complete):
+    source = (
+        "run()\n\n# Start executing cell 999\n# DeadKernelError: Kernel died\n"
+        "# timeout reached (1s)\n# MemoryError: out of memory\n"
+        "# An error occurred while executing the following cell\n"
+        "# Traceback (most recent call last):\n[validate_notebooks cell] END"
+    )
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "markdown"}, {"cell_type": "code", "source": source}]}), encoding="utf-8")
+    diagnostics = NotebookCellDiagnostics(notebook)
+    diagnostics.observe("Start executing cell 1")
+    original = analyze_failure(log, status)
+    block = diagnostics.format(-42 if status == Status.TIMEOUT else 1, 30)
+    if not complete:
+        block = block.rsplit("[validate_notebooks cell] END", 1)[0]
+    enriched = analyze_failure(log + block, status)
+    for key in original:
+        if key != "cell_source_excerpt":
+            assert enriched[key] == original[key], key
+    expected_source = (original["cell_source_excerpt"] or source) if complete else original["cell_source_excerpt"]
+    assert enriched["cell_source_excerpt"] == expected_source
+    assert_well_formed({key: enriched[key] for key in RESULT_KEYS})
+
+
+@pytest.mark.parametrize("source", ["\n".join(f"line_{i}()" for i in range(80)), "x" + "\u03bb" * 8000], ids=["line-limit", "utf8-limit"])
+def test_diagnostic_excerpt_survives_noisy_log_capping(tmp_path, source):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "code", "source": "setup()"}, {"cell_type": "code", "source": source}]}), encoding="utf-8")
+    diagnostics = NotebookCellDiagnostics(notebook)
+    diagnostics.observe("Start executing cell 1")
+    log = tmp_path / "notebook.log"
+    log.write_text(
+        "Start executing cell 0\n"
+        + "startup noise\n" * 30_000
+        + "Start executing cell 1\n"
+        + "native crash noise\n" * 150_000
+        + "DeadKernelError: Kernel died\n"
+        + diagnostics.format(1, 30),
+        encoding="utf-8",
+    )
+    cap_log_file(log)
+    capped = log.read_text(encoding="utf-8")
+    assert "Start executing cell 1" not in capped
+    result = analyze_failure(capped, Status.FAILED)
+    assert result["category"] == FailureCategory.KERNEL_DIED
+    assert result["cell_index"] == 1
+    excerpt = result["cell_source_excerpt"]
+    assert excerpt and source.startswith(excerpt)
+    assert len(excerpt.splitlines()) <= 40 and len(excerpt.encode("utf-8")) <= 8 * 1024
+    assert "\ufffd" not in excerpt
+    assert_well_formed({key: result[key] for key in RESULT_KEYS})
 
 
 def assert_well_formed(result):
