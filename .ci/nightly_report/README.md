@@ -34,6 +34,23 @@ their results use distinct config IDs and older nights have no history for them.
 The files are described by JSON Schemas in [`schema/`](./schema): `nightly-report.schema.json` (the dashboard contract),
 `fragment.schema.json` and `plan.schema.json` (internal).
 
+### Opt-in failure cell logging
+
+Run `validate_notebooks.py --log_cell_on_failure` to include the last-reported cell's **CI-patched source** in console output
+and, when `--dashboard_dir` is used, its existing notebook log. The flag is off by default; reusable Unix/Windows workflows
+expose the same boolean input, and the nightly workflow enables it explicitly. It does not change execution, timeout limits,
+termination, or exit-status policy. In particular, the existing timeout-only success exit status is unchanged.
+
+On abnormal exit, a `[validate_notebooks cell]` block reports the zero-based index (counting markdown and empty cells), position,
+cell type, return code, approximate time since the marker was received, and line-numbered source. Source is limited to 80 lines /
+16 KiB, with explicit truncation; the dashboard's `cell_source_excerpt` for kernel deaths and timeouts retains its 40-line / 8-KiB cap.
+The marker identifies the **last-reported cell**, not the precise failing statement or the reason for a crash. Missing markers,
+non-executable cells, and Treon's appended unittest/doctest cells are reported without guessing source.
+
+Full retained logs are in each `nightly-fragment-*` artifact under `logs/`; `nightly-dashboard-data` contains excerpts, not those
+full logs. Patched notebooks stored in `test_report-*` contain source but no executed outputs. This option does not stream
+notebook outputs or recover Python/native stacks.
+
 ## Ingestion by the dashboard (pull model)
 
 1. List the artifacts:
@@ -179,7 +196,7 @@ gh aw run nightly-issue-remediator --raw-field run_id=42540244557 --raw-field so
 | `failed` | treon exited with a non-zero code (cell error, dead kernel, ...). |
 | `timeout` | The notebook was killed after the per-notebook timeout. |
 | `error` | Harness problem for this notebook (e.g. venv cloning failed, patched notebook missing). |
-| `skipped` | Intentionally not run for this config: `skip_reason` is `skip_config` (`.ci/skipped_notebooks.yml`) or `ignore_list`; `skip_source` names the list file (e.g. `tensorflow.txt`, `gpu_oom.txt`, `heavy_ubuntu_gpu.txt`). Ignore lists are per job: taken from the `ignore_list` input of each job in the workflow, plus `.ci/heavy_ubuntu_gpu.txt` for Linux GPU jobs and `.ci/win_py313_flaky.txt` for Windows Python 3.13 jobs. |
+| `skipped` | Intentionally not run for this config: `skip_reason` is `skip_config` (`.ci/skipped_notebooks.yml`) or `ignore_list`; `skip_source` names the list file (e.g. `tensorflow.txt`, `gpu_oom.txt`, `heavy_ubuntu_gpu.txt`). Ignore lists are per job: taken from the `ignore_list` input of each job in the workflow, plus `.ci/heavy_ubuntu_gpu.txt` for Linux GPU jobs and `.ci/win_py313_flaky.txt` for Windows Python 3.13 jobs. Nightly iGPU and dGPU jobs also use `.ci/not_allowed_resources.txt` for notebooks requiring unavailable external resources. |
 | `not_run` | Planned but never executed: `not_run_reason` is `job_failed_before_tests:<step>`, `job_cancelled`, `job_skipped`, `job_interrupted` or `no_fragment`. |
 
 Nightly and pre-commit jobs use `.ci/py314_incompatible.txt` only for Python 3.14;
