@@ -209,7 +209,7 @@ def load_samples(configs: tuple[str, ...], count: int, directory: Path, start: i
     }
     manifest = directory / "manifest.json"
     if manifest.exists():
-        cached = json.loads(manifest.read_text())
+        cached = json.loads(manifest.read_text(encoding="utf-8"))
         if cached["selection"] != selection:
             raise ValueError("Cached sample selection differs; choose a different data directory")
         samples = cached["samples"]
@@ -255,7 +255,10 @@ def load_samples(configs: tuple[str, ...], count: int, directory: Path, start: i
                     break
             if selected != count:
                 raise ValueError(f"Insufficient eligible FLEURS data for {config}")
-        manifest.write_text(json.dumps({"selection": selection, "samples": samples}, ensure_ascii=False, indent=2))
+        manifest.write_text(
+            json.dumps({"selection": selection, "samples": samples}, ensure_ascii=False, indent=2),
+            encoding="utf-8",
+        )
     if (
         len(samples) != len(configs) * count
         or len({(s["config"], s["id"]) for s in samples}) != len(samples)
