@@ -1,9 +1,12 @@
 import ast
+import base64
 import gzip
+import hashlib
 import importlib
 import json
 import sys
 import urllib.error
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -288,6 +291,34 @@ def test_load_venv_pth_files_scans_install_cells(monkeypatch, tmp_path, cell):
     addpackage.assert_called_once_with(str(tmp_path), "editable.pth", None)
 
 
+@pytest.mark.parametrize("venv_packages", [["openvino_genai"], ["openvino_genai", "openvino"], ["openvino_tokenizers"]])
+def test_install_venv_openvino_completes_split_genai_installation(monkeypatch, tmp_path, venv_packages):
+    for package in venv_packages:
+        (tmp_path / package).mkdir()
+    monkeypatch.setattr(notebook_utils, "_venv_site_dirs", [str(tmp_path)])
+    monkeypatch.setattr(sys, "executable", "/venv/bin/python")
+    result = SimpleNamespace(info=SimpleNamespace(raw_cell='%pip install "openvino-genai>=2026.5"'))
+
+    with patch("importlib.metadata.version", return_value="2026.5.1"), patch("subprocess.run") as run:
+        notebook_utils._install_venv_openvino(result)
+
+    if venv_packages == ["openvino_genai"]:
+        run.assert_called_once_with(["/venv/bin/python", "-m", "pip", "install", "-q", "--no-deps", "--ignore-installed", "openvino==2026.5.1"], check=True)
+    else:
+        run.assert_not_called()
+
+
+def test_install_venv_openvino_skips_non_install_cells(monkeypatch, tmp_path):
+    (tmp_path / "openvino_genai").mkdir()
+    monkeypatch.setattr(notebook_utils, "_venv_site_dirs", [str(tmp_path)])
+    result = SimpleNamespace(info=SimpleNamespace(raw_cell="import openvino_genai"))
+
+    with patch("subprocess.run") as run:
+        notebook_utils._install_venv_openvino(result)
+
+    run.assert_not_called()
+
+
 def test_download_file_accepts_gzip_response(tmp_path):
     content = b"model data" * 100
     response = MagicMock()
@@ -302,6 +333,146 @@ def test_download_file_accepts_gzip_response(tmp_path):
 
     assert path.read_bytes() == content
     assert not (tmp_path / "model.bin.part").exists()
+
+
+@pytest.fixture
+def notebook_example_response(monkeypatch):
+    content = b"example PNG data"
+    url = "https://example.com/notebook.ipynb"
+    monkeypatch.setitem(notebook_utils._NOTEBOOK_EXAMPLE_IMAGES, "test_image", (url, hashlib.sha256(content).hexdigest()))
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.json.return_value = {
+        "cells": [
+            {"outputs": [{"data": {"image/png": base64.b64encode(b"unrelated").decode()}}]},
+            {"outputs": [{"data": {"image/png": [base64.b64encode(content).decode()]}}]},
+        ]
+    }
+    return content, url, response
+
+
+def test_read_notebook_example_image_finds_verified_output(notebook_example_response):
+    content, url, response = notebook_example_response
+    with patch("requests.get", return_value=response) as get:
+        assert notebook_utils.read_notebook_example_image("test_image") == content
+    get.assert_called_once_with(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=60)
+    response.raise_for_status.assert_called_once()
+
+
+@pytest.fixture
+def notebook_example_crop_response(monkeypatch):
+    from PIL import Image
+
+    source = Image.new("RGBA", (4, 3))
+    for y in range(source.height):
+        for x in range(source.width):
+            source.putpixel((x, y), (x * 40, y * 60, (x + y) * 25, x * 64))
+    with BytesIO() as buffer:
+        source.save(buffer, format="PNG")
+        content = buffer.getvalue()
+    url = "https://example.com/notebook-with-figure.ipynb"
+    monkeypatch.setitem(notebook_utils._NOTEBOOK_EXAMPLE_IMAGES, "test_crop", (url, hashlib.sha256(content).hexdigest()))
+    monkeypatch.setitem(notebook_utils._NOTEBOOK_EXAMPLE_IMAGE_CROPS, "test_crop", (1, 0, 3, 2))
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.json.return_value = {"cells": [{"outputs": [{"data": {"image/png": base64.b64encode(content).decode()}}]}]}
+    return source, url, response
+
+
+def test_download_notebook_example_image_crops_verified_output_and_reuses_file(tmp_path, notebook_example_crop_response):
+    from PIL import Image
+
+    source, _, response = notebook_example_crop_response
+    target = tmp_path / "example.png"
+    with patch("requests.get", return_value=response) as get:
+        result = notebook_utils.download_notebook_example_image("test_crop", target)
+        assert notebook_utils.download_notebook_example_image("test_crop", target) == result
+    with Image.open(result) as cropped:
+        assert cropped.mode == "RGB"
+        assert cropped.size == (2, 2)
+        assert cropped.tobytes() == source.convert("RGB").crop((1, 0, 3, 2)).tobytes()
+    assert get.call_count == 1
+    assert not list(target.parent.glob(f".{target.name}.*.part"))
+
+
+@pytest.mark.parametrize("crop", [(-1, 0, 2, 2), (0, 0, 5, 2), (0, 0, 2, 4), (2, 0, 1, 1), (0, 1, 1, 1)])
+def test_notebook_example_image_rejects_invalid_crop(tmp_path, monkeypatch, notebook_example_crop_response, crop):
+    _, _, response = notebook_example_crop_response
+    monkeypatch.setitem(notebook_utils._NOTEBOOK_EXAMPLE_IMAGE_CROPS, "test_crop", crop)
+    target = tmp_path / "example.png"
+    with patch("requests.get", return_value=response), pytest.raises(ValueError, match="Invalid crop"):
+        notebook_utils.download_notebook_example_image("test_crop", target)
+    assert not target.exists()
+
+
+def test_notebook_example_image_crop_requires_verified_source(tmp_path, monkeypatch, notebook_example_crop_response):
+    _, url, response = notebook_example_crop_response
+    monkeypatch.setitem(notebook_utils._NOTEBOOK_EXAMPLE_IMAGES, "test_crop", (url, "0" * 64))
+    target = tmp_path / "example.png"
+    with patch("requests.get", return_value=response), pytest.raises(ValueError, match="was not found"):
+        notebook_utils.download_notebook_example_image("test_crop", target)
+    assert not target.exists()
+
+
+def test_download_notebook_example_image_reuses_existing_file(tmp_path, notebook_example_response):
+    content, _, response = notebook_example_response
+    target = tmp_path / "images" / "example.png"
+    with patch("requests.get", return_value=response) as get:
+        result = notebook_utils.download_notebook_example_image("test_image", target)
+        assert result == target.resolve()
+        assert target.read_bytes() == content
+        assert notebook_utils.download_notebook_example_image("test_image", target) == result
+    assert get.call_count == 1
+    assert not list(target.parent.glob(f".{target.name}.*.part"))
+
+
+def test_notebook_example_image_rejects_missing_hash(tmp_path, notebook_example_response):
+    _, _, response = notebook_example_response
+    response.json.return_value = {"cells": [{"outputs": [{"data": {"image/png": base64.b64encode(b"different").decode()}}]}]}
+    target = tmp_path / "example.png"
+    with patch("requests.get", return_value=response), pytest.raises(ValueError, match="was not found"):
+        notebook_utils.download_notebook_example_image("test_image", target)
+    assert not target.exists()
+
+
+def test_notebook_example_image_rejects_unknown_name_even_when_file_exists(tmp_path):
+    target = tmp_path / "example.png"
+    target.write_bytes(b"existing")
+    with pytest.raises(ValueError, match="Unknown notebook example image"):
+        notebook_utils.download_notebook_example_image("not-a-real-example", target)
+
+
+def test_notebook_example_image_propagates_http_errors(tmp_path, notebook_example_response):
+    import requests
+
+    _, _, response = notebook_example_response
+    response.raise_for_status.side_effect = requests.HTTPError("403 Forbidden")
+    target = tmp_path / "example.png"
+    with patch("requests.get", return_value=response), pytest.raises(requests.HTTPError, match="403"):
+        notebook_utils.download_notebook_example_image("test_image", target)
+    assert not target.exists()
+
+
+def test_notebook_example_image_cleans_up_failed_write(tmp_path, notebook_example_response):
+    _, _, response = notebook_example_response
+    target = tmp_path / "example.png"
+    with patch("requests.get", return_value=response), patch("pathlib.Path.replace", side_effect=OSError("disk error")):
+        with pytest.raises(OSError, match="disk error"):
+            notebook_utils.download_notebook_example_image("test_image", target)
+    assert not target.exists()
+    assert not list(target.parent.glob(f".{target.name}.*.part"))
+
+
+def test_download_file_uses_custom_user_agent(tmp_path):
+    response = MagicMock()
+    response.headers = {"Content-Length": "5"}
+    response.iter_content.return_value = iter([b"model"])
+
+    with patch("requests.get", return_value=response) as get, patch("tqdm.notebook.tqdm_notebook"):
+        path = download_file("https://example.com/model.bin", directory=tmp_path, show_progress=False, user_agent="test-client")
+
+    assert get.call_args.kwargs["headers"] == {"User-agent": "test-client"}
+    assert path.read_bytes() == b"model"
 
 
 @pytest.mark.parametrize(
@@ -325,3 +496,82 @@ def test_download_ir_model_preserves_query_and_fragment(xml_url, bin_url, tmp_pa
     assert download.call_args_list[0].kwargs == {"directory": tmp_path, "show_progress": False}
     assert download.call_args_list[1].args == (bin_url,)
     assert download.call_args_list[1].kwargs == {"directory": tmp_path}
+
+
+@pytest.fixture
+def isolated_kernel(monkeypatch):
+    """Undo the changes that setup_notebook_venv() makes to the running process."""
+    import os
+
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    monkeypatch.setattr(sys, "executable", sys.executable)
+    monkeypatch.setattr(notebook_utils, "_venv_site_dirs", [])
+    monkeypatch.setattr(notebook_utils, "_parent_site_dirs", [])
+    monkeypatch.setattr(notebook_utils, "_processed_pth_files", set())
+    for name in ("PATH", "VIRTUAL_ENV"):
+        if name in os.environ:
+            monkeypatch.setenv(name, os.environ[name])
+        else:
+            monkeypatch.delenv(name, raising=False)
+
+
+def _fail_ensurepip(monkeypatch, error):
+    import venv
+
+    def setup_pip(self, context):
+        raise error
+
+    monkeypatch.setattr(venv.EnvBuilder, "_setup_pip", setup_pip)
+
+
+def test_setup_notebook_venv_without_ensurepip(monkeypatch, tmp_path, isolated_kernel):
+    import subprocess  # nosec B404 - only constructs CalledProcessError for a mocked failure
+
+    _fail_ensurepip(monkeypatch, subprocess.CalledProcessError(1, ["python", "-m", "ensurepip"]))
+
+    venv_dir = setup_notebook_venv(venv_root=tmp_path / ".venv")
+
+    venv_python = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    assert venv_python.exists()
+    assert sys.executable == str(venv_python)
+    assert list(venv_dir.rglob("_notebook_parent_env.pth"))
+    # A second call reuses the environment instead of creating it again.
+    assert setup_notebook_venv(venv_root=tmp_path / ".venv") == venv_dir
+
+
+def test_setup_notebook_venv_without_ensurepip_system_exit(monkeypatch, tmp_path, isolated_kernel):
+    _fail_ensurepip(monkeypatch, SystemExit(1))
+
+    venv_dir = setup_notebook_venv(venv_root=tmp_path / ".venv")
+
+    assert (venv_dir / "pyvenv.cfg").is_file()
+
+
+def test_setup_notebook_venv_with_pip(monkeypatch, tmp_path, isolated_kernel):
+    venv_dir = setup_notebook_venv(venv_root=tmp_path / ".venv")
+
+    import subprocess  # nosec B404 - invokes the temporary venv python with an argument list and no shell
+
+    venv_python = venv_dir / ("Scripts/python.exe" if sys.platform == "win32" else "bin/python")
+    assert subprocess.run([str(venv_python), "-m", "pip", "--version"], capture_output=True).returncode == 0  # nosec B603
+
+
+def test_setup_notebook_venv_removes_broken_environment(monkeypatch, tmp_path, isolated_kernel):
+    import venv
+
+    _fail_ensurepip(monkeypatch, SystemExit(1))
+    original_create = venv.EnvBuilder.create
+
+    def create(self, env_dir):
+        if not self.with_pip:
+            Path(env_dir).mkdir(parents=True, exist_ok=True)
+            raise OSError("cannot create environment")
+        return original_create(self, env_dir)
+
+    monkeypatch.setattr(venv.EnvBuilder, "create", create)
+    venv_root = tmp_path / ".venv"
+
+    with pytest.raises(OSError, match="cannot create environment"):
+        setup_notebook_venv(venv_root=venv_root)
+
+    assert not venv_root.exists()

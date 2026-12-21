@@ -36,8 +36,7 @@ For details, please refer to the [Installation Guide](../../README.md).
 The install cells pin Optimum Intel to commit
 `c9c3b841cd74728fc14952e7ef0680be416d1833` of
 [PR 2117](https://github.com/huggingface/optimum-intel/pull/2117) for GPU
-activation scaling, and use matching OpenVINO/Tokenizers/GenAI nightly packages
-from November 16, 2026 for the
+activation scaling, and use OpenVINO/Tokenizers/GenAI `>=2026.5.0` packages for the
 [GPU runtime fix](https://github.com/openvinotoolkit/openvino/pull/39233) and
 [position-ID transformation](https://github.com/openvinotoolkit/openvino/pull/39112).
 Transformers 5.5.0, NNCF 3.4.0 and Gradio 6.32.0 are also pinned.
