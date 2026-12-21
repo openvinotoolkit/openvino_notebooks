@@ -1,7 +1,7 @@
+from queue import Queue
 from threading import Thread
 
 import gradio as gr
-from transformers import TextIteratorStreamer
 
 PROMPTS = {
     "Text": "Text Recognition:",
@@ -15,41 +15,51 @@ PROMPTS = {
 }
 
 
-def make_demo(ov_model, processor, examples=(), verify=None):
-    downsample_mode = ov_model.config.downsample_mode
-
+def make_demo(recognize, examples=(), verify=None):
     def run_ocr(image, prompt, enable_thinking, max_new_tokens, small_image_upsize="always", run_verify=False):
         if image is None or not prompt.strip():
             raise gr.Error("Upload an image and enter a prompt.")
         image = image.convert("RGB")
-        messages = [{"role": "user", "content": [{"type": "image", "image": image}, {"type": "text", "text": prompt}]}]
-        inputs = processor.apply_chat_template(
-            messages,
-            add_generation_prompt=True,
-            tokenize=True,
-            return_dict=True,
-            return_tensors="pt",
-            enable_thinking=enable_thinking,
-            processor_kwargs={"downsample_mode": downsample_mode, "small_image_upsize": small_image_upsize},
-        )
-        streamer = TextIteratorStreamer(processor.tokenizer, skip_prompt=True, skip_special_tokens=True)
-        generation = Thread(
-            target=ov_model.generate,
-            kwargs=dict(**inputs, max_new_tokens=int(max_new_tokens), do_sample=False, streamer=streamer),
-        )
+        chunks = Queue()
+        errors = []
+        results = []
+
+        def generate():
+            try:
+                results.append(
+                    recognize(
+                        image,
+                        prompt,
+                        enable_thinking=enable_thinking,
+                        max_new_tokens=int(max_new_tokens),
+                        small_image_upsize=small_image_upsize,
+                        on_text=chunks.put,
+                    )
+                )
+            except Exception as error:
+                errors.append(error)
+            finally:
+                chunks.put(None)
+
+        generation = Thread(target=generate, daemon=True)
         generation.start()
         text = ""
-        for chunk in streamer:
+        for chunk in iter(chunks.get, None):
             text += chunk
             yield text, ""
         generation.join()
+        if errors:
+            raise gr.Error(f"Recognition failed: {errors[0]}")
+        if results[0] != text:
+            text = results[0]
+            yield text, ""
         if run_verify:
             yield text, "Verifying..."
             yield text, verify(image, text.strip())
 
     with gr.Blocks(title="MiniCPM-OCR with OpenVINO") as demo:
         gr.Markdown("# MiniCPM-OCR with OpenVINO")
-        gr.Markdown(f"Upload a document, screenshot or photo with text and choose a task ({downsample_mode} visual downsampling).")
+        gr.Markdown("Upload a document, screenshot or photo with text and choose a task.")
         with gr.Row():
             with gr.Column():
                 image = gr.Image(type="pil", label="Image")
