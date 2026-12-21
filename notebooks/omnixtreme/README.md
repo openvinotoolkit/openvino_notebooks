@@ -21,4 +21,8 @@ For further details about the model, please refer to the [OmniXtreme repository]
 
 The [omnixtreme.ipynb](omnixtreme.ipynb) notebook describes a step-by-step manual guide to run the OmniXtreme humanoid control policy in MuJoCo with OpenVINO.
 
+## Installation Instructions
+
+Follow the notebook's terminal setup instructions. For GPU FP16 inference, the [requirements file](requirements.txt) uses a tested OpenVINO nightly as the minimum version. The notebook also shows how to run without a GPU.
+
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/omnixtreme/README.md" />
