@@ -28,6 +28,7 @@ EXCEPTIONS_URLs = [
     "wikipedia.org",
     "https://huggingface.co",
     "https://monai.io/",
+    "image-net.org",
 ]
 
 
