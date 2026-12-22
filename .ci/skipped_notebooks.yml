@@ -527,3 +527,10 @@
         - macos-13
         - ubuntu-22.04
         - windows-2022
+# Manual terminal guide without runnable notebook cells.
+- notebook: notebooks/omnixtreme/omnixtreme.ipynb
+  skips:
+    - device:
+        - cpu
+        - gpu
+        - npu
