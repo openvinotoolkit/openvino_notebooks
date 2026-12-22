@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import queue
+from copy import copy
 from typing import Any, Dict, Iterator, List, Optional, Sequence
 
 from langchain_core.callbacks.manager import CallbackManagerForLLMRun
@@ -659,6 +660,13 @@ class RerankRequest:
         self.passages = passages if passages is not None else []
 
 
+def _reranked_document(documents: Sequence[Document], index: int, score: float) -> Document:
+    """Keep the original document ID and source metadata without modifying the retriever's result."""
+    doc = copy(documents[index])
+    doc.metadata = {**doc.metadata, "id": index, "relevance_score": score}
+    return doc
+
+
 class OpenVINOReranker(BaseDocumentCompressor):
     """
     OpenVINO rerank models.
@@ -738,14 +746,7 @@ class OpenVINOReranker(BaseDocumentCompressor):
 
         rerank_request = RerankRequest(query=query, passages=passages)
         rerank_response = self.rerank(rerank_request)[: self.top_n]
-        final_results = []
-        for r in rerank_response:
-            doc = Document(
-                page_content=r["text"],
-                metadata={"id": r["id"], "relevance_score": r["score"]},
-            )
-            final_results.append(doc)
-        return final_results
+        return [_reranked_document(documents, r["id"], r["score"]) for r in rerank_response]
 
 
 class OpenVINOGenAIReranker(BaseDocumentCompressor):
@@ -802,12 +803,4 @@ class OpenVINOGenAIReranker(BaseDocumentCompressor):
     ) -> Sequence[Document]:
         docs = [doc.page_content for doc in documents]
         rerank_response = self.ov_pipe.rerank(query, docs)
-        final_results = []
-        for index, score in rerank_response:
-            doc = Document(
-                page_content=documents[index].page_content,
-                metadata={"id": index, "relevance_score": score},
-            )
-            final_results.append(doc)
-
-        return final_results
+        return [_reranked_document(documents, index, score) for index, score in rerank_response]
