@@ -1,7 +1,8 @@
 import gradio as gr
 import numpy as np
 import random
-import torch
+import openvino_genai as ov_genai
+from PIL import Image
 
 
 def make_demo(ov_pipe):
@@ -31,10 +32,6 @@ def make_demo(ov_pipe):
         elif lang == "en":
 
             return polish_prompt_en(input_prompt)
-
-    # --- Model Loading ---
-    dtype = torch.bfloat16
-    device = "cpu"
 
     # --- UI Constants and Helpers ---
     MAX_SEED = np.iinfo(np.int32).max
@@ -70,7 +67,7 @@ def make_demo(ov_pipe):
         progress=gr.Progress(track_tqdm=True),
     ):
         """
-        Generates an image using the local Qwen-Image diffusers pipeline.
+        Generates an image using the local OpenVINO GenAI pipeline.
         """
         # Hardcode the negative prompt as requested
         negative_prompt = "text, watermark, copyright, blurry, low resolution"
@@ -81,9 +78,6 @@ def make_demo(ov_pipe):
         # Convert aspect ratio to width and height
         width, height = get_image_size(aspect_ratio)
 
-        # Set up the generator for reproducibility
-        generator = torch.Generator(device=device).manual_seed(seed)
-
         print(f"Calling pipeline with prompt: '{prompt}'")
         if prompt_enhance:
             prompt = rewrite(prompt)
@@ -92,18 +86,17 @@ def make_demo(ov_pipe):
         print(f"Seed: {seed}, Size: {width}x{height}, Steps: {num_inference_steps}, Guidance: {guidance_scale}")
 
         # Generate the image
-        image = ov_pipe(
-            prompt=prompt,
+        result = ov_pipe.generate(
+            prompt,
             negative_prompt=negative_prompt,
             width=width,
             height=height,
             num_inference_steps=num_inference_steps,
-            generator=generator,
-            true_cfg_scale=guidance_scale,
-            guidance_scale=1.0,  # Use a fixed default for distilled guidance
-        ).images[0]
+            generator=ov_genai.TorchGenerator(int(seed)),
+            guidance_scale=guidance_scale,
+        )
 
-        return image, seed
+        return Image.fromarray(result.data[0]), seed
 
     # --- Examples and UI Layout ---
     examples = [
