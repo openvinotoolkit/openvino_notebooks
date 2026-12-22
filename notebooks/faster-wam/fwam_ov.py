@@ -38,6 +38,10 @@ from pathlib import Path
 
 import numpy as np
 
+# Child processes print UTF-8 (PYTHONIOENCODING in their env); decode it as such, since the
+# default locale encoding on Windows (cp1252) cannot decode it.
+TEXT_IO = {"text": True, "encoding": "utf-8", "errors": "replace"}
+
 # The video graph taps the K/V of these transformer blocks (every fourth of 30) -> 8 layers.
 COND_LAYERS = (0, 4, 8, 12, 16, 20, 24, 28)
 UNITS = ("vae", "video", "action")
@@ -217,7 +221,7 @@ def ensure_eval_artifacts(workdir: str | Path, steps: str | list[str] | tuple[st
             flush=True,
         )
 
-    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
     env.pop("VIRTUAL_ENV", None)  # keep the subprocess in this notebook's environment
     cmd = [sys.executable, str(MAKE_PACKS_SCRIPT), "--workdir", str(workdir), "--art-dir", str(art), "--steps", ",".join(wanted)]
     if force:
@@ -295,7 +299,7 @@ def checkpoint_path(workdir: str | Path) -> Path:
 
 def _git(clone: Path, *args: str) -> subprocess.CompletedProcess:
     """Run one git command inside ``clone`` and capture its output."""
-    return subprocess.run(["git", "-C", str(clone), *args], capture_output=True, text=True)
+    return subprocess.run(["git", "-C", str(clone), *args], capture_output=True, **TEXT_IO)
 
 
 def clone_source(workdir: str | Path, url: str = REPO_URL, force: bool = False, log: bool = True, commit: str | None = REPO_COMMIT) -> Path:
@@ -339,7 +343,7 @@ def clone_source(workdir: str | Path, url: str = REPO_URL, force: bool = False, 
             if proc.returncode != 0:
                 raise RuntimeError(f"git {' '.join(args)} failed:\n{proc.stderr.strip()[-1500:]}")
     else:
-        proc = subprocess.run(["git", "clone", "--depth", "1", url, str(clone)], capture_output=True, text=True)
+        proc = subprocess.run(["git", "clone", "--depth", "1", url, str(clone)], capture_output=True, **TEXT_IO)
         if proc.returncode != 0:
             raise RuntimeError(f"git clone failed:\n{proc.stderr.strip()[-1500:]}")
     if not (clone / "src" / "fasterwam").is_dir():
@@ -688,12 +692,12 @@ def make_ref_dump(workdir: str | Path, log: bool = True) -> Path:
         if log:
             print(f"[ref] reusing the input dump {dump}")
         return dump
-    env = dict(os.environ, REPO=str(clone), PYTHONPATH=str(clone / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""))
+    env = dict(os.environ, REPO=str(clone), PYTHONPATH=str(clone / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""), PYTHONIOENCODING="utf-8")
     env.pop("VIRTUAL_ENV", None)
     cmd = [sys.executable, str(EXPORT_SCRIPT), "--dump-ref", str(dump), "--task", REF_TASK]
     if log:
         print(f"[ref] building the input dump for task {REF_TASK} ...", flush=True)
-    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(clone), env=env)
+    proc = subprocess.run(cmd, capture_output=True, cwd=str(clone), env=env, **TEXT_IO)
     if proc.returncode != 0 or not dump.is_file():
         tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-25:])
         raise RuntimeError(f"input dump failed:\n{tail}")
@@ -1011,6 +1015,7 @@ def export_step(step: str, precision: str, workdir: str | Path, log: bool = True
         REPO=str(clone),
         DIFFSYNTH_MODEL_BASE_PATH=str(clone / "checkpoints"),
         PYTHONPATH=str(clone / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""),
+        PYTHONIOENCODING="utf-8",
     )
     env.pop("VIRTUAL_ENV", None)
     ref_dump = make_ref_dump(workdir, log=log) if step == "onnx" else EXPORT_ARTIFACTS / f"ref_inputs_{REF_TASK}.pt"
@@ -1028,7 +1033,7 @@ def export_step(step: str, precision: str, workdir: str | Path, log: bool = True
         if log:
             print(f"[ir] {step}: {unit} ...", flush=True)
             print("     " + " ".join(cmd[2:]), flush=True)
-        proc = subprocess.run(cmd, capture_output=True, text=True, cwd=str(clone), env=env)
+        proc = subprocess.run(cmd, capture_output=True, cwd=str(clone), env=env, **TEXT_IO)
         lines = [ln for ln in proc.stdout.splitlines() if ln.startswith("[ov]")]
         if proc.returncode != 0:
             tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-25:])
@@ -1151,6 +1156,7 @@ def ensure_ir(
             REPO=str(clone),
             DIFFSYNTH_MODEL_BASE_PATH=str(clone / "checkpoints"),
             PYTHONPATH=str(clone / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""),
+            PYTHONIOENCODING="utf-8",
         )
         # The interpreter is pinned to sys.executable (the notebook environment); clear any
         # VIRTUAL_ENV this kernel inherited from the shell that launched Jupyter, so the
@@ -1171,7 +1177,7 @@ def ensure_ir(
                 for step_name in EXPORT_STEPS:
                     record.get(step_name, {}).pop(unit, None)
                 steps_record.write_text(json.dumps(record, indent=2) + "\n")
-            proc = subprocess.run(_export_cmd(unit, precision, ir_root, ref_dump, verify=True), capture_output=True, text=True, cwd=str(clone), env=env)
+            proc = subprocess.run(_export_cmd(unit, precision, ir_root, ref_dump, verify=True), capture_output=True, cwd=str(clone), env=env, **TEXT_IO)
             if proc.returncode != 0:
                 tail = "\n".join((proc.stdout + proc.stderr).strip().splitlines()[-25:])
                 raise RuntimeError(f"export of {unit} ({precision}) failed:\n{tail}")
@@ -1388,7 +1394,7 @@ def _run_streaming(cmd: list[str], cwd: str | Path, env: dict, keep_tail: int = 
         tail: optional list that receives those last lines, for the caller's error message.
     """
     lines = tail if tail is not None else []
-    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    proc = subprocess.Popen(cmd, cwd=str(cwd), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1, **TEXT_IO)
     try:
         assert proc.stdout is not None
         for line in proc.stdout:
@@ -1485,6 +1491,7 @@ def ensure_t5(
         REPO=str(clone),
         DIFFSYNTH_MODEL_BASE_PATH=str(clone / "checkpoints"),
         PYTHONPATH=str(clone / "src") + os.pathsep + os.environ.get("PYTHONPATH", ""),
+        PYTHONIOENCODING="utf-8",
     )
     env.pop("VIRTUAL_ENV", None)
     t0 = time.perf_counter()
@@ -1555,7 +1562,7 @@ def ensure_t5_int8(workdir: str | Path, force: bool = False, log: bool = True) -
             f"[t5] compressing {src['xml'].name} -> {paths['xml'].name} (NNCF INT8_SYM, data-free; "
             f"about 17 GB of host memory for about 20 s; {free_gb(workdir):.1f} GB of disk free)"
         )
-    env = dict(os.environ)
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
     env.pop("VIRTUAL_ENV", None)
     t0 = time.perf_counter()
     tail: list[str] = []
@@ -2041,12 +2048,12 @@ def ensure_torch_ref(workdir: str | Path, steps: int = 10, dtype: str = "auto", 
 
     if not TORCH_REF_SCRIPT.is_file():
         raise FileNotFoundError(f"missing {TORCH_REF_SCRIPT}")
-    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
     env.pop("VIRTUAL_ENV", None)  # keep the subprocess in this notebook's environment
     cmd = [sys.executable, str(TORCH_REF_SCRIPT), "--workdir", str(workdir), "--pack", str(pack), "--out", str(out), "--dtype", dtype, "--steps", str(steps)]
     if log:
         print("[torch] building the reference chunk with PyTorch on the CPU " "(this is the slow part; the result is cached)", flush=True)
-    proc = subprocess.Popen(cmd, cwd=str(workdir), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1)
+    proc = subprocess.Popen(cmd, cwd=str(workdir), env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=1, **TEXT_IO)
     tail: list[str] = []
     try:
         for line in proc.stdout:  # stream progress into the notebook
