@@ -116,6 +116,7 @@
 - [Text-to-Video Generation with Cosmos3-Edge and OpenVINO](./cosmos3-edge-text-to-video/cosmos3-edge-text-to-video.ipynb)
 - [Text-to-Image Generation with ControlNet Conditioning](./controlnet-stable-diffusion/controlnet-stable-diffusion.ipynb)
 - [Zero-shot Image Classification with OpenAI CLIP and OpenVINO™](./clip-zero-shot-image-classification/clip-zero-shot-classification.ipynb)
+- [Structured Decisions with Cloudflare Clef and OpenVINO](./clef-decision/clef-decision.ipynb)
 - [Visual Question Answering and Image Captioning using BLIP and OpenVINO](./blip-visual-language-processing/blip-visual-language-processing.ipynb)
 - [Unified image & video generation with Bernini-R-1.3B and OpenVINO](./bernini-r-image-video/bernini-r-image-video.ipynb)
 - [Text-to-speech generation using Bark and OpenVINO](./bark-text-to-audio/bark-text-to-audio.ipynb)
