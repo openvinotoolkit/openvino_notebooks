@@ -4,8 +4,10 @@ import gzip
 import hashlib
 import importlib
 import json
+import subprocess
 import sys
 import urllib.error
+import zipfile
 from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
@@ -210,45 +212,39 @@ def test_setup_notebook_venv_rejects_invalid_notebook_name(notebook_name, tmp_pa
         setup_notebook_venv(notebook_name, venv_root=tmp_path)
 
 
-LONG_VENV_DIR = Path("C:/Users/user/Documents/openvino_notebooks/notebooks/tensorflow-classification-to-openvino/.venv")
-SHORT_VENV_DIR = Path("C:/Users/user/openvino_notebooks/notebooks/hello-world/.venv")
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows path limit")
+@pytest.mark.parametrize("command", [["-m", "pip"], ["pip.exe"]], ids=["python -m pip", "pip.exe"])
+def test_venv_pip_installs_files_beyond_windows_path_limit(tmp_path, command):
+    files = {
+        "deep_package/" + "a" * 80 + "/" + "b" * 80 + "/file.txt": "content",
+        "deep_package-1.dist-info/METADATA": "Metadata-Version: 2.1\nName: deep-package\nVersion: 1\n",
+        "deep_package-1.dist-info/WHEEL": "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n",
+        "deep_package-1.dist-info/entry_points.txt": "[console_scripts]\ndeep-command = deep_package:main\n",
+    }
+    wheel = tmp_path / "deep_package-1-py3-none-any.whl"
+    with zipfile.ZipFile(wheel, "w") as archive:
+        for name, content in files.items():
+            archive.writestr(name, content)
+        archive.writestr("deep_package-1.dist-info/RECORD", "".join(f"{name},,\n" for name in files))
+    # `setup_notebook_venv()` changes the running interpreter, so call it in another one
+    setup = "from utils import notebook_utils as n; n._windows_long_paths_enabled = lambda: False; n.setup_notebook_venv(venv_root=r'{}')"
+    venv_dir = tmp_path / ".venv"
+    subprocess.run([sys.executable, "-c", setup.format(venv_dir)], cwd=Path(__file__).resolve().parents[2], check=True, timeout=300)
+    scripts = venv_dir / "Scripts"
+    pip = [str(scripts / "python.exe"), "-m", "pip"] if command[0] == "-m" else [str(scripts / command[0])]
 
+    subprocess.run([*pip, "install", "--no-index", str(wheel)], check=True, timeout=300)
 
-@pytest.mark.parametrize(
-    "os_name, venv_dir, long_paths_enabled",
-    [("posix", LONG_VENV_DIR, False), ("nt", SHORT_VENV_DIR, False), ("nt", LONG_VENV_DIR, True)],
-)
-def test_fit_venv_dir_keeps_venv_dir_without_path_limit_risk(monkeypatch, os_name, venv_dir, long_paths_enabled):
-    monkeypatch.setattr("os.name", os_name)
-    monkeypatch.setattr(notebook_utils, "_windows_long_paths_enabled", lambda: long_paths_enabled)
+    installed = Path("\\\\?\\" + str(venv_dir), "Lib", "site-packages", *next(iter(files)).split("/"))
+    assert len(str(installed)) > 259
+    assert installed.read_text() == "content"
+    # The path prefix must not leak into the installed commands
+    assert b"\\\\?\\" not in (scripts / "deep-command.exe").read_bytes()
 
-    assert notebook_utils._fit_venv_dir_to_windows_path_limit(venv_dir) == venv_dir
-
-
-def test_fit_venv_dir_keeps_existing_long_venv_dir(monkeypatch, tmp_path):
-    monkeypatch.setattr("os.name", "nt")
-    monkeypatch.setattr(notebook_utils, "_windows_long_paths_enabled", lambda: False)
-    venv_dir = tmp_path / ("long-notebook-name" * 5) / ".venv"
-    (venv_dir / "Scripts").mkdir(parents=True)
-    (venv_dir / "Scripts" / "python.exe").touch()
-
-    assert notebook_utils._fit_venv_dir_to_windows_path_limit(venv_dir) == venv_dir
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="builds Windows paths")
-def test_fit_venv_dir_shortens_long_venv_dir_without_long_paths(monkeypatch, capsys):
-    monkeypatch.setattr("os.name", "nt")
-    monkeypatch.setattr(notebook_utils, "_windows_long_paths_enabled", lambda: False)
-    monkeypatch.setenv("LOCALAPPDATA", "C:/Users/user/AppData/Local")
-    other_venv_dir = LONG_VENV_DIR.parent.parent / "tensorflow-object-detection-to-openvino" / ".venv"
-
-    short_dir = notebook_utils._fit_venv_dir_to_windows_path_limit(LONG_VENV_DIR)
-
-    assert short_dir.parent == Path("C:/Users/user/AppData/Local", notebook_utils._WINDOWS_SHORT_VENV_ROOT)
-    assert len(str(short_dir)) + notebook_utils._VENV_FILE_PATH_RESERVE <= notebook_utils._WINDOWS_MAX_PATH
-    assert notebook_utils._fit_venv_dir_to_windows_path_limit(LONG_VENV_DIR) == short_dir
-    assert notebook_utils._fit_venv_dir_to_windows_path_limit(other_venv_dir) != short_dir
-    assert f"Using {short_dir} instead" in capsys.readouterr().out
+    # An environment of another Python installation is replaced, including its files beyond the path limit
+    recreate = "import sys; sys.base_prefix = 'other'; " + setup.format(venv_dir)
+    subprocess.run([sys.executable, "-c", recreate], cwd=Path(__file__).resolve().parents[2], check=True, timeout=300)
+    assert not installed.exists()
 
 
 def test_add_venv_dll_directory_registers_library_bin_once(monkeypatch, tmp_path):
