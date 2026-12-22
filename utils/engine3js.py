@@ -97,7 +97,7 @@ class Geometry:
         self.material = None
         self.name = name
 
-    def get_Name():
+    def get_Name(self):
         return self.name
 
 
