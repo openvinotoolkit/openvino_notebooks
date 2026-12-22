@@ -9,7 +9,7 @@ import threading
 import time
 from os import PathLike
 from pathlib import Path
-from typing import List, NamedTuple, Optional
+from typing import List, NamedTuple, Optional, Union
 
 # ## Virtual environment
 #
@@ -43,15 +43,18 @@ def _add_venv_dll_directory(venv_dir: Path) -> str:
     return str(dll_dir)
 
 
+def _is_install_cell(result) -> bool:
+    raw_cell = getattr(getattr(result, "info", None), "raw_cell", "")
+    return any(marker in raw_cell for marker in ("%pip", "!pip", "-m pip", "pip_install("))
+
+
 def _load_venv_pth_files(result=None, *_):
     """
     Process `.pth` files (e.g. editable installs) added to the active notebook virtual environment
     after install cells. Registered as IPython `post_run_cell` callback by `setup_notebook_venv()`.
     """
-    if result is not None:
-        raw_cell = getattr(getattr(result, "info", None), "raw_cell", "")
-        if not any(marker in raw_cell for marker in ("%pip", "!pip", "-m pip", "pip_install(")):
-            return
+    if result is not None and not _is_install_cell(result):
+        return
 
     import importlib
     import importlib.machinery
@@ -79,6 +82,36 @@ def _load_venv_pth_files(result=None, *_):
     importlib.invalidate_caches()
 
 
+def _install_venv_openvino(result=None, *_):
+    """
+    Install OpenVINO into the active notebook virtual environment when OpenVINO GenAI was installed there, but pip left
+    OpenVINO in the environment running the kernel because that version already satisfied the requirement.
+    OpenVINO GenAI loads OpenVINO libraries from `../openvino/libs` next to its own package, so it cannot be imported
+    from such a split installation. Registered as IPython `post_run_cell` callback by `setup_notebook_venv()`.
+    """
+    if result is not None and not _is_install_cell(result):
+        return
+
+    import importlib
+    import importlib.metadata
+    import subprocess  # nosec - disable B404:import-subprocess check
+
+    if not any((Path(d) / "openvino_genai").is_dir() and not (Path(d) / "openvino").is_dir() for d in _venv_site_dirs):
+        return
+    try:
+        version = importlib.metadata.version("openvino")
+    except importlib.metadata.PackageNotFoundError:
+        return
+
+    print(f"Installing openvino=={version} into the notebook virtual environment next to openvino-genai")
+    # `--ignore-installed`, because pip would otherwise keep using the same version from the kernel environment
+    subprocess.run(  # nosec B603 - fixed pip command with the version of an installed package
+        [sys.executable, "-m", "pip", "install", "-q", "--no-deps", "--ignore-installed", f"openvino=={version}"],
+        check=True,
+    )
+    importlib.invalidate_caches()
+
+
 def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike = NOTEBOOK_VENV_DIR) -> Path:
     """
     Create (if missing) and activate a notebook-specific virtual environment for the running kernel.
@@ -95,6 +128,7 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
     :return: Absolute path to the virtual environment.
     """
     import os
+    import shutil
     import site
     import subprocess  # nosec - disable B404:import-subprocess check
     import sysconfig
@@ -126,7 +160,17 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
         venv_base, venv_site_dirs = query_venv()
     if venv_base != kernel_base:
         print(f"Creating virtual environment in {venv_dir} based on Python {kernel_base[0]} from {kernel_base[1]}")
-        venv.EnvBuilder(clear=True, with_pip=True).create(venv_dir)
+        try:
+            venv.EnvBuilder(clear=True, with_pip=True).create(venv_dir)
+        except (subprocess.CalledProcessError, SystemExit):
+            # Debian-based Python builds (e.g. on Google Colab) do not ship ensurepip.
+            # The pip of the parent environment stays reachable through the .pth file written below,
+            # so create the environment without its own pip instead of failing.
+            try:
+                venv.EnvBuilder(clear=True, with_pip=False).create(venv_dir)
+            except BaseException:
+                shutil.rmtree(venv_dir, ignore_errors=True)
+                raise
         venv_base, venv_site_dirs = query_venv()
 
     # Unlike `system_site_packages`, this also exposes packages of a parent virtual environment running the kernel.
@@ -154,8 +198,10 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
         ipython = get_ipython()
     except ImportError:
         ipython = None
-    if ipython is not None and _load_venv_pth_files not in ipython.events.callbacks["post_run_cell"]:
-        ipython.events.register("post_run_cell", _load_venv_pth_files)
+    if ipython is not None:
+        for callback in (_load_venv_pth_files, _install_venv_openvino):
+            if callback not in ipython.events.callbacks["post_run_cell"]:
+                ipython.events.register("post_run_cell", callback)
 
     print(f"Using virtual environment: {venv_dir}")
     return venv_dir
@@ -243,7 +289,9 @@ def load_image(name: str, url: str = None):
         image = cv2.imdecode(array, cv2.IMREAD_COLOR)  # Match the cached image BGR format.
         if image is None:
             raise ValueError(f"Could not decode an image from {url}. The URL may not point to a valid image file.")
-        cv2.imwrite(name, image)
+        Path(name).parent.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(name, image):
+            raise OSError(f"Could not save image to {name}.")
     else:
         image = cv2.imread(name)
 
@@ -342,6 +390,119 @@ def download_file(
     finally:
         response.close()
 
+    return filepath.resolve()
+
+
+_NOTEBOOK_EXAMPLE_IMAGES = {
+    "cat": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/b9f35268d6f0856954af58e21a3b83f6525e47fc/notebooks/gemma4/gemma4.ipynb",
+        "c715d8adee4bf7519690de20b57ef2edaa2f914c86a64d107f99a919dcdad218",
+    ),
+    "openvino_docs": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/"
+        "c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/smoldocling/smoldocling.ipynb",
+        "a9fa291a981591490c2e4b97a709e750c1eb7fc734dd8645888bdb97ccb935a6",
+    ),
+    "ocr_invoice": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/glm-ocr/glm-ocr.ipynb",
+        "31b05c0e13d44406d3fe9ccf9e10876ff3597342002177f83c6fd2c20510e00c",
+    ),
+    "dog_drawing": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/"
+        "c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/image-to-image-genai/image-to-image-genai.ipynb",
+        "42da89d4df5e34914216247418a257b3a930a4655e8e302a65c65e4819125c4b",
+    ),
+    "fur_seal": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/jina-clip/jina-clip.ipynb",
+        "d9f9b48328cd55cda4d3f6b15f082746996c5deacb02c01d3e50b6ffc8b28408",
+    ),
+    "mobileclip_cat": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/"
+        "c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/mobileclip-video-search/mobileclip-video-search.ipynb",
+        "1da16a568017a5b7968aa0bba55d2d6b0880a564d9e072754d31c27cd591e075",
+    ),
+    "mobileclip_red_panda": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/"
+        "c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/mobileclip-video-search/mobileclip-video-search.ipynb",
+        "1da16a568017a5b7968aa0bba55d2d6b0880a564d9e072754d31c27cd591e075",
+    ),
+    "ocr_formula": (
+        "https://raw.githubusercontent.com/openvinotoolkit/openvino_notebooks/c0ec1fc08d01f1537b249e5000fffdf7ae152eef/notebooks/glm-ocr/glm-ocr.ipynb",
+        "4c3a5710168f567ba520c37b0206c9f7daa0744920a3f7d2aa6284a1eb3bc567",
+    ),
+}
+
+_NOTEBOOK_EXAMPLE_IMAGE_CROPS = {
+    "fur_seal": (10, 71, 538, 472),
+    "mobileclip_cat": (415, 143, 751, 363),
+    "mobileclip_red_panda": (11, 143, 347, 363),
+}
+
+
+def read_notebook_example_image(image_name: str) -> bytes:
+    """Read a verified PNG example, or a crop of one, from a pinned notebook output.
+
+    Available examples are ``cat``, ``openvino_docs``, ``ocr_invoice``,
+    ``dog_drawing``, ``fur_seal``, ``mobileclip_cat``, ``mobileclip_red_panda``,
+    and ``ocr_formula``.
+    An error is raised if the requested output cannot be found, its bytes do
+    not match the recorded hash, or its crop falls outside the image.
+    """
+    import base64
+    import hashlib
+    import requests
+
+    if image_name not in _NOTEBOOK_EXAMPLE_IMAGES:
+        raise ValueError(f"Unknown notebook example image: {image_name!r}")
+    url, expected_sha256 = _NOTEBOOK_EXAMPLE_IMAGES[image_name]
+    with requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=60) as response:
+        response.raise_for_status()
+        notebook = response.json()
+
+    for cell in notebook["cells"]:
+        for output in cell.get("outputs", []):
+            payload = output.get("data", {}).get("image/png")
+            if payload is None:
+                continue
+            image = base64.b64decode("".join(payload) if isinstance(payload, list) else payload, validate=True)
+            if hashlib.sha256(image).hexdigest() == expected_sha256:
+                crop = _NOTEBOOK_EXAMPLE_IMAGE_CROPS.get(image_name)
+                if crop is not None:
+                    from io import BytesIO
+
+                    from PIL import Image
+
+                    with Image.open(BytesIO(image)) as source:
+                        left, top, right, bottom = crop
+                        if not (0 <= left < right <= source.width and 0 <= top < bottom <= source.height):
+                            raise ValueError(f"Invalid crop for notebook example image {image_name!r}")
+                        with BytesIO() as cropped:
+                            source.convert("RGB").crop(crop).save(cropped, format="PNG")
+                            return cropped.getvalue()
+                return image
+    raise ValueError(f"Verified example image {image_name!r} was not found in {url}")
+
+
+def download_notebook_example_image(image_name: str, filename: str | PathLike[str]) -> Path:
+    """Save an embedded notebook example as PNG, reusing an existing file."""
+    import tempfile
+
+    if image_name not in _NOTEBOOK_EXAMPLE_IMAGES:
+        raise ValueError(f"Unknown notebook example image: {image_name!r}")
+    filepath = Path(filename)
+    if filepath.exists():
+        return filepath.resolve()
+
+    image = read_notebook_example_image(image_name)
+    filepath.parent.mkdir(parents=True, exist_ok=True)
+    tmp_file = tempfile.NamedTemporaryFile(dir=filepath.parent, prefix=f".{filepath.name}.", suffix=".part", delete=False)
+    tmp_filepath = Path(tmp_file.name)
+    try:
+        with tmp_file:
+            tmp_file.write(image)
+        tmp_filepath.replace(filepath)
+    finally:
+        tmp_filepath.unlink(missing_ok=True)
     return filepath.resolve()
 
 
@@ -595,29 +756,44 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
     :param result: A single network result after converting to pixel values in H,W or 1,H,W shape.
     :param colormap: A numpy array of shape (num_classes, 3) with an RGB value per class.
     :param remove_holes: If True, remove holes in the segmentation result.
-    :return: An RGB image where each pixel is an int8 value according to colormap.
+    :return: An RGB image where each pixel is an uint8 value according to colormap.
     """
     import cv2
     import numpy as np
 
-    if len(result.shape) != 2 and result.shape[0] != 1:
+    if not isinstance(result, np.ndarray):
+        result = np.asarray(result)
+
+    if result.ndim == 3 and result.shape[0] == 1:
+        result = result.squeeze(0)
+    elif result.ndim != 2:
         raise ValueError(f"Expected result with shape (H,W) or (1,H,W), got result with shape {result.shape}")
 
-    if len(np.unique(result)) > colormap.shape[0]:
+    num_classes = colormap.shape[0]
+    unique_values = np.unique(result)
+    if len(unique_values) > num_classes:
         raise ValueError(
-            f"Expected max {colormap[0]} classes in result, got {len(np.unique(result))} "
+            f"Expected max {num_classes} classes in result, got {len(unique_values)} "
             "different output values. Please make sure to convert the network output to "
             "pixel values before calling this function."
         )
-    elif result.shape[0] == 1:
-        result = result.squeeze(0)
 
-    result = result.astype(np.uint8)
+    if np.any(unique_values < 0) or np.any(unique_values >= num_classes):
+        raise ValueError(
+            f"Result contains class indices outside the colormap range [0, {num_classes - 1}]: "
+            f"min index {int(unique_values.min())}, max index {int(unique_values.max())}."
+        )
+
+    # Only the binary contour masks need uint8. Class IDs can exceed 255.
+    if not np.issubdtype(result.dtype, np.integer):
+        result = result.astype(np.intp)
 
     contour_mode = cv2.RETR_EXTERNAL if remove_holes else cv2.RETR_TREE
     mask = np.zeros((result.shape[0], result.shape[1], 3), dtype=np.uint8)
     for label_index, color in enumerate(colormap):
         label_index_map = result == label_index
+        if not np.any(label_index_map):
+            continue
         label_index_map = label_index_map.astype(np.uint8) * 255
         contours, hierarchies = cv2.findContours(label_index_map, contour_mode, cv2.CHAIN_APPROX_SIMPLE)
         cv2.drawContours(
@@ -631,23 +807,39 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
     return mask
 
 
-def segmentation_map_to_overlay(image, result, alpha, colormap, remove_holes=False):
+def segmentation_map_to_overlay(image, result, alpha: float, colormap, remove_holes: bool = False):
     """
     Returns a new image where a segmentation mask (created with colormap) is overlayed on
     the source image.
 
     :param image: Source image.
     :param result: A single network result after converting to pixel values in H,W or 1,H,W shape.
-    :param alpha: Alpha transparency value for the overlay image.
+    :param alpha: Alpha transparency value for the overlay image (between 0.0 and 1.0).
     :param colormap: A numpy array of shape (num_classes, 3) with an RGB value per class.
     :param remove_holes: If True, remove holes in the segmentation result.
-    :return: An RGP image with segmentation mask overlayed on the source image.
+    :return: An RGB image with segmentation mask overlayed on the source image.
     """
     import cv2
     import numpy as np
 
-    if len(image.shape) == 2:
-        image = np.repeat(np.expand_dims(image, -1), 3, 2)
+    if not (0.0 <= alpha <= 1.0):
+        raise ValueError(f"Expected alpha to be between 0.0 and 1.0, got {alpha}")
+
+    if not isinstance(image, np.ndarray):
+        image = np.asarray(image)
+
+    if image.ndim == 2:
+        image = np.repeat(np.expand_dims(image, -1), 3, axis=-1)
+    elif image.ndim == 3:
+        if image.shape[2] == 1:
+            image = np.repeat(image, 3, axis=-1)
+        elif image.shape[2] == 4:
+            image = image[:, :, :3]
+        elif image.shape[2] != 3:
+            raise ValueError(f"Expected image with 1, 3, or 4 channels, got shape {image.shape}")
+    else:
+        raise ValueError(f"Expected image with shape (H,W) or (H,W,C), got shape {image.shape}")
+
     mask = segmentation_map_to_image(result, colormap, remove_holes)
     image_height, image_width = image.shape[:2]
     mask = cv2.resize(src=mask, dsize=(image_width, image_height))
@@ -666,7 +858,7 @@ def viz_result_image(
     source_image=None,
     source_title: str = None,
     result_title: str = None,
-    labels: Optional[List[Label]] = None,
+    labels: Optional[Union[SegmentationMap, List[Label]]] = None,
     resize: bool = False,
     bgr_to_rgb: bool = False,
     hide_axes: bool = False,
@@ -680,7 +872,7 @@ def viz_result_image(
                          Set bgr_to_rgb to True if source_image is in BGR format.
     :param source_title: Title to display for the source image.
     :param result_title: Title to display for the result image.
-    :param labels: list of labels. If provided, a legend will be shown with the given labels.
+    :param labels: SegmentationMap or list of labels. If provided, a legend will be shown with the given labels.
     :param resize: If true, resize the result image to the same shape as the source image.
     :param bgr_to_rgb: If true, convert the source image from BGR to RGB. Use this option if
                        source_image is a BGR image.
@@ -695,6 +887,8 @@ def viz_result_image(
     if bgr_to_rgb:
         source_image = to_rgb(source_image)
     if resize:
+        if source_image is None:
+            raise ValueError("`resize` requires `source_image` to be provided")
         result_image = cv2.resize(result_image, (source_image.shape[1], source_image.shape[0]))
 
     num_images = 1 if source_image is None else 2
@@ -711,24 +905,33 @@ def viz_result_image(
         for a in ax.ravel():
             a.axis("off")
     if labels:
-        colors = labels.get_colormap()
-        lines = [
-            Line2D(
-                [0],
-                [0],
-                color=[item / 255 for item in c.tolist()],
-                linewidth=3,
-                linestyle="-",
+        if hasattr(labels, "get_colormap") and hasattr(labels, "get_labels"):
+            colors = labels.get_colormap()
+            label_names = labels.get_labels()
+        elif isinstance(labels, (list, tuple)):
+            colors = np.array([label.color for label in labels])
+            label_names = [label.name for label in labels] if any(label.name for label in labels) else None
+        else:
+            raise TypeError(f"Expected SegmentationMap or list of Labels, got {type(labels).__name__}")
+
+        if label_names is not None:
+            lines = [
+                Line2D(
+                    [0],
+                    [0],
+                    color=[item / 255 for item in c.tolist()],
+                    linewidth=3,
+                    linestyle="-",
+                )
+                for c in colors
+            ]
+            ax[0, num_images - 1].legend(
+                lines,
+                label_names,
+                bbox_to_anchor=(1, 1),
+                loc="upper left",
+                prop={"size": 12},
             )
-            for c in colors
-        ]
-        plt.legend(
-            lines,
-            labels.get_labels(),
-            bbox_to_anchor=(1, 1),
-            loc="upper left",
-            prop={"size": 12},
-        )
     plt.close(fig)
     return fig
 
