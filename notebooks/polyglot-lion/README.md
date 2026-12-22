@@ -35,14 +35,19 @@ Local WAV files longer than 60 seconds are rejected to bound full-context
 encoder memory use.
 
 For the optional PyTorch XPU comparison, run the setup and installation cells,
-install compatible XPU-enabled PyTorch and TorchAudio builds in the notebook's
-`.venv`, restart the kernel, and set `RUN_PYTORCH_XPU = True`.
+install mutually compatible XPU-enabled PyTorch and TorchAudio builds below
+2.16 in the notebook's `.venv`, restart the kernel, and set
+`RUN_PYTORCH_XPU = True`.
 See the notebook for installation guidance.
 It skips when XPU is unavailable and does not change the default CPU reference
 or require XPU for OpenVINO GPU inference. The XPU model temporarily shares GPU
 memory with OpenVINO; available memory and runtime support are device-specific.
 
-**Experimental notebook:** the default run uses CPU and one English clip.
+⚠️ EXPERIMENTAL NOTEBOOK
+
+This notebook demonstrates a model that has not been fully validated with OpenVINO and is using a custom branch of optimum-intel. It may be fully supported and validated in the future.
+
+The default run uses CPU and one English clip.
 GPU inference, compression and multilingual evaluation are optional. The notebook
 includes encoder and GPU precision corrections; full INT8 remains experimental.
 An earlier 1.7B GPU full-INT8 evaluation exceeded the Mandarin accuracy budget.
