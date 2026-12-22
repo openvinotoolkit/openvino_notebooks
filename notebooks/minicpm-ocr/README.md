@@ -12,7 +12,7 @@ The tutorial consists of the following steps:
 
 - Install prerequisites
 - Convert the model to OpenVINO IR and compress its weights using Optimum Intel CLI
-- Load the model with `OVModelForVisualCausalLM` on CPU, GPU or, as a preview, with the language model on NPU
+- Run OCR with OpenVINO GenAI `VLMPipeline` on CPU or GPU
 - Recognize the text of a receipt, convert a page to Markdown, read Chinese text and extract key information from a document
 - Score OCR results with the MiniCPM-OCR Jev quality-decision model loaded with `OVModelForVisualSequenceClassification`
 - Measure accuracy against the original PyTorch model and generation performance
@@ -26,6 +26,6 @@ For further details, please refer to [Installation Guide](../../README.md).
 
 ⚠️ **EXPERIMENTAL NOTEBOOK**
 
-This notebook demonstrates a model that has not been fully validated with OpenVINO. It uses Optimum Intel >= 2.3.0, Transformers 5.21.0, and OpenVINO >= 2026.5.0 packages. It may be fully supported and validated in the future.
+The GenAI path uses `SDPA` for OCR. The NPU preview and custom resizing of small images continue to use Optimum Intel. Jev verification also retains its Optimum Intel implementation.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/minicpm-ocr/README.md" />
