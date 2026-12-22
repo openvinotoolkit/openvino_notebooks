@@ -1,10 +1,13 @@
 from pathlib import Path
+from queue import Queue
 from threading import Thread
 
 import gradio as gr
+import numpy as np
+import openvino as ov
 import requests
+from openvino_genai import TextStreamer
 from PIL import Image
-from transformers import TextIteratorStreamer
 
 MAX_IMAGE_SIDE = 512
 THINK_START = "[THINK]"
@@ -144,7 +147,29 @@ def history_to_turns(history):
     return turns, pending_text, pending_files
 
 
-def make_demo(model, processor, is_reasoning_model=False):
+def generate_response(pipe, processor, messages, images, is_reasoning_model=False, on_text=None):
+    # Keep Mistral's structured thinking blocks in the template. GenAI
+    # consumes the rendered prompt and replaces its native [IMG] markers.
+    prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
+    image_tensors = [ov.Tensor(np.array(image.convert("RGB"))[None]) for image in images]
+    chunks = []
+
+    def collect(text):
+        chunks.append(text)
+        if on_text is not None:
+            on_text(text)
+        return False
+
+    # The normal decoded result hides special tokens, including [/THINK].
+    streamer = TextStreamer(pipe.get_tokenizer(), collect, {"skip_special_tokens": not is_reasoning_model})
+    generation_kwargs = (
+        {"max_new_tokens": 1024, "do_sample": True, "temperature": 0.7, "top_p": 0.95} if is_reasoning_model else {"max_new_tokens": 128, "do_sample": False}
+    )
+    result = pipe.generate(prompt, images=image_tensors, apply_chat_template=False, streamer=streamer, **generation_kwargs)
+    return "".join(chunks) if is_reasoning_model else result.texts[0]
+
+
+def make_demo(pipe, processor, is_reasoning_model=False):
     download_examples()
 
     def bot_streaming(message, history):
@@ -187,33 +212,23 @@ def make_demo(model, processor, is_reasoning_model=False):
         if not images:
             raise gr.Error("Upload an image in the first message to start a conversation.")
 
-        prompt = processor.apply_chat_template(messages, tokenize=False, add_generation_prompt=True)
-        inputs = processor(images=images, text=prompt, return_tensors="pt")
-        streamer = TextIteratorStreamer(
-            processor.tokenizer,
-            skip_prompt=True,
-            skip_special_tokens=not is_reasoning_model,
-        )
+        chunks = Queue()
         generation_errors = []
 
         def generate():
             try:
-                generation_kwargs = (
-                    {"max_new_tokens": 1024, "do_sample": True, "temperature": 0.7, "top_p": 0.95}
-                    if is_reasoning_model
-                    else {"max_new_tokens": 128, "do_sample": False}
-                )
-                model.generate(**inputs, streamer=streamer, **generation_kwargs)
+                generate_response(pipe, processor, messages, images, is_reasoning_model, on_text=chunks.put)
             except Exception as error:
                 generation_errors.append(error)
-                streamer.on_finalized_text("", stream_end=True)
+            finally:
+                chunks.put(None)
 
         thread = Thread(target=generate, daemon=True)
         thread.start()
 
         raw_output = ""
         last_response = ""
-        for new_text in streamer:
+        for new_text in iter(chunks.get, None):
             raw_output += new_text
             if is_reasoning_model:
                 reasoning, answer, complete = split_reasoning_output(raw_output, processor.tokenizer)
