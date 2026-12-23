@@ -111,6 +111,16 @@ def test_segmentation_map_to_image_remove_holes(sample_colormap):
     np.testing.assert_array_equal(mask_without_holes, sample_colormap[np.ones_like(result)])
 
 
+def test_segmentation_map_to_overlay_preserves_class_colors_on_resize(sample_colormap):
+    image = np.zeros((2, 4, 3), dtype=np.uint8)
+    result = np.array([[1, 2], [1, 2]], dtype=np.int32)
+
+    overlay = segmentation_map_to_overlay(image, result, alpha=1.0, colormap=sample_colormap)
+
+    expected = sample_colormap[np.repeat(result, 2, axis=1)]
+    np.testing.assert_array_equal(overlay, expected)
+
+
 def test_segmentation_map_to_overlay_2d_grayscale(sample_colormap):
     image = np.full((10, 10), 100, dtype=np.uint8)
     result = np.zeros((10, 10), dtype=np.int32)
