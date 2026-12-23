@@ -126,6 +126,9 @@ notebooks/flux.2-klein/flux.2-klein.ipynb
 # Optimum 2.3.0 export config raises TypeError: multiple values for 'allow_new'.
 notebooks/ministral-3/ministral-3.ipynb
 
+# The pinned Optimum Intel ASR exporter raises TypeError: multiple values for 'allow_new'.
+notebooks/polyglot-lion/polyglot-lion.ipynb
+
 # Optimum 2.3.0 export config raises TypeError: multiple values for 'allow_new'.
 notebooks/qwen-image-2.1/qwen-image-2.1.ipynb
 
