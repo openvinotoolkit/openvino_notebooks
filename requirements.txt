@@ -2,4 +2,4 @@
 jupyterlab
 ipywidgets
 ipykernel==7.4.0
-ipython>=7.16.3
+ipython>=8.15.0
