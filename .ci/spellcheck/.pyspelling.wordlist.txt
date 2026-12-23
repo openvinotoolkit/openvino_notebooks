@@ -1012,6 +1012,7 @@ Pythia
 pytorch
 PyTorch
 PyTorchVideo
+QAT
 QFormer
 Qi
 Qianwen
