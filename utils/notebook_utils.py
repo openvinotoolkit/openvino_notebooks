@@ -842,7 +842,8 @@ def segmentation_map_to_overlay(image, result, alpha: float, colormap, remove_ho
 
     mask = segmentation_map_to_image(result, colormap, remove_holes)
     image_height, image_width = image.shape[:2]
-    mask = cv2.resize(src=mask, dsize=(image_width, image_height))
+    # Keep discrete class colors intact until the mask is blended with the image.
+    mask = cv2.resize(src=mask, dsize=(image_width, image_height), interpolation=cv2.INTER_NEAREST)
     return cv2.addWeighted(mask, alpha, image, 1 - alpha, 0)
 
 
