@@ -171,5 +171,6 @@ class PolyglotWorkflowTest(unittest.TestCase):
             exec(code, context)
         self.assertEqual(moves, ["xpu:0", "cpu"])
 
+
 if __name__ == "__main__":
     unittest.main()
