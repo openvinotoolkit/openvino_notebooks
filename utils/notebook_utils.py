@@ -24,6 +24,34 @@ _venv_site_dirs = []
 _parent_site_dirs = []
 _processed_pth_files = set()
 _venv_dll_directories = {}
+# Without long path support, Windows limits file paths to 259 characters, so pip fails to install packages with deeply nested files
+# (e.g. TensorFlow) into a `.venv` next to the notebook. Paths starting with `\\?\` have no such limit, but cmd.exe, which runs `%pip`,
+# cannot start an executable by such a path. So this code, run by the `.pth` file at startup of the virtual environment interpreter,
+# restarts pip with the prefix. The restarted pip gets the usual `sys.executable` back, so that the prefix does not end up in installed scripts.
+# The environment variable prevents another restart, because Python processes `.pth` files of a virtual environment twice.
+_PIP_LONG_PATHS_CODE = r"""
+import os, subprocess, sys
+args = sys.orig_argv[1:]
+if args[:2] == ["-m", "pip"] or args and os.path.basename(args[0]).lower() in ("pip", "pip.exe", "pip3", "pip3.exe"):
+    if "NOTEBOOK_PIP_RESTARTED" in os.environ:
+        sys.executable = sys.executable.removeprefix("\\\\?\\")
+    elif not sys.executable.startswith("\\\\"):
+        # `setup_notebook_venv()` adds the scripts to PATH, but without the prefix, so pip would warn that they are not there.
+        # pip assigns the value to its `warn_script_location` option, so "0" is what turns the warning off
+        env = {**os.environ, "NOTEBOOK_PIP_RESTARTED": "1", "PIP_NO_WARN_SCRIPT_LOCATION": "0"}
+        os._exit(subprocess.call(["\\\\?\\" + sys.executable, *args], env=env))
+"""
+
+
+def _windows_long_paths_enabled() -> bool:
+    """Return whether Windows long path support (`LongPathsEnabled` registry value) is on."""
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Control\FileSystem") as key:
+            return winreg.QueryValueEx(key, "LongPathsEnabled")[0] == 1
+    except OSError:
+        return False
 
 
 def _add_venv_dll_directory(venv_dir: Path) -> str:
@@ -160,6 +188,9 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
         venv_base, venv_site_dirs = query_venv()
     if venv_base != kernel_base:
         print(f"Creating virtual environment in {venv_dir} based on Python {kernel_base[0]} from {kernel_base[1]}")
+        if os.name == "nt" and venv_dir.exists() and not str(venv_dir).startswith("\\\\"):
+            # `EnvBuilder(clear=True)` cannot delete files beyond the path limit
+            shutil.rmtree("\\\\?\\" + str(venv_dir))
         try:
             venv.EnvBuilder(clear=True, with_pip=True).create(venv_dir)
         except (subprocess.CalledProcessError, SystemExit):
@@ -176,7 +207,10 @@ def setup_notebook_venv(notebook_name: Optional[str] = None, venv_root: PathLike
     # Unlike `system_site_packages`, this also exposes packages of a parent virtual environment running the kernel.
     user_site_dirs = [site.getusersitepackages()] if site.ENABLE_USER_SITE else []
     parent_site_dirs = [d for d in site.getsitepackages() + user_site_dirs if d in sys.path and d not in venv_site_dirs]
-    Path(venv_site_dirs[0], _PARENT_ENV_PTH).write_text(f"import site; list(map(site.addsitedir, {parent_site_dirs!r}))\n", encoding="utf-8")
+    pth_lines = f"import site; list(map(site.addsitedir, {parent_site_dirs!r}))\n"
+    if os.name == "nt" and not _windows_long_paths_enabled():
+        pth_lines = f"import site; exec({_PIP_LONG_PATHS_CODE!r}, {{}})\n" + pth_lines
+    Path(venv_site_dirs[0], _PARENT_ENV_PTH).write_text(pth_lines, encoding="utf-8")
 
     insert_at = next((i for i, p in enumerate(sys.path) if p in parent_site_dirs), len(sys.path))
     sys.path[insert_at:insert_at] = [d for d in venv_site_dirs if d not in sys.path]
