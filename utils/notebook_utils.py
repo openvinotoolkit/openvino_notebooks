@@ -578,12 +578,16 @@ class VideoPlayer:
     :param source: Video source. It could be either camera device or video file.
     :param size: Output frame size.
     :param flip: Flip source horizontally.
-    :param fps: Target FPS.
+    :param fps: Finite, positive target FPS. If None, use the source FPS.
     :param skip_first_frames: Skip first N frames.
     """
 
     def __init__(self, source, size=None, flip=False, fps=None, skip_first_frames=0, width=1280, height=720):
+        import math
         import cv2
+
+        if fps is not None and (not math.isfinite(fps) or fps <= 0):
+            raise ValueError("fps must be finite and greater than zero")
 
         self.cv2 = cv2  # This is done to access the package in class methods
         self.__cap = cv2.VideoCapture(source)
@@ -597,7 +601,7 @@ class VideoPlayer:
         self.__cap.set(cv2.CAP_PROP_POS_FRAMES, skip_first_frames)
         # fps of input file
         self.__input_fps = self.__cap.get(cv2.CAP_PROP_FPS)
-        if self.__input_fps <= 0:
+        if not math.isfinite(self.__input_fps) or self.__input_fps <= 0:
             self.__input_fps = 60
         # target fps given by user
         self.__output_fps = fps if fps is not None else self.__input_fps
