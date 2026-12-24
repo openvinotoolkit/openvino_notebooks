@@ -29,7 +29,7 @@
     "globals": "^17.4.0",
     "prettier": "3.10.3",
     "sass": "^1.70.0",
-    "typescript": "6.0.3",
+    "typescript": "7.1.2",
     "typescript-eslint": "^8.57.1",
     "vite": "^8.0.16",
     "vite-plugin-svgr": "^5.2.0"
