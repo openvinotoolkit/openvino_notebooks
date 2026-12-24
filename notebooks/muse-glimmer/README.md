@@ -1,17 +1,19 @@
-# Muse Glimmer-30B multimodal reasoning with OpenVINO™
+# Muse Glimmer 1.5 30B multimodal reasoning with OpenVINO™
 
 Muse Glimmer-30B is a dense multimodal model from Meta Superintelligence Lab designed for local agentic workloads. It combines a causal language model with a dedicated perception encoder and supports image understanding, video understanding, code generation, tool use, and controllable multi-step reasoning.
 
 This tutorial demonstrates how to:
 
-- convert and compress [`meta-models/Muse-Glimmer-30B`](https://huggingface.co/meta-models/Muse-Glimmer-30B) with Optimum Intel and NNCF;
-- run image and video understanding with the OpenVINO GenAI `VLMPipeline`;
+- run the preconverted Muse Glimmer 1.5 QAT INT4 model with the OpenVINO GenAI `VLMPipeline`;
+- optionally select [`meta-models/Muse-Glimmer-30B`](https://huggingface.co/meta-models/Muse-Glimmer-30B) (1.0) for local conversion, video, and the Gradio demo;
 - separate the model's ATEM reasoning channel from its final response;
 - use visual coding to recreate a playable browser game from a reference image;
 - generate a playable browser game from a text-only prompt;
 - launch a multimodal Gradio chat that presents reasoning and answers separately.
 
-Muse Glimmer requires `transformers==5.15`, a recent Optimum Intel build, and recent OpenVINO, OpenVINO Tokenizers, and OpenVINO GenAI packages. The notebook uses INT4 asymmetric compression by default because the original model has approximately 29.6 billion parameters.
+The notebook defaults to the preconverted 1.5 QAT INT4 model, so local conversion is not needed. While the model repository is private, authenticate with `hf auth login` using an account that has access. For the optional 1.0 conversion path, use the Optimum Intel and Transformers versions installed in the notebook.
+
+On Intel integrated GPUs, the 1.5 pipeline disables dynamic quantization as recommended by the model card. The optional DFlash-2 assistant requires access to a separate Hugging Face repository and uses greedy decoding.
 
 ## Installation Instructions
 
