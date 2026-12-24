@@ -190,8 +190,8 @@ def make_demo(
                                 value=2,
                                 step=1,
                                 label="Rerank top n",
-                                info="Number of rerank results(setted on creation step in GenAI pipeline).",
-                                interactive=(rerank_device == "NPU"),
+                                info="Number of reranked results to return. Can be changed without rebuilding the pipeline.",
+                                interactive=True,
                             )
                         with gr.Row():
                             vector_search_top_k = gr.Slider(

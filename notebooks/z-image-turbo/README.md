@@ -40,6 +40,6 @@ For further details, please refer to [Installation Guide](../../README.md).
 >
 > This notebook demonstrates a model that has not been fully validated with OpenVINO. It may be fully supported and validated in the future.
 
-The notebook temporarily installs nightly OpenVINO packages and Optimum Intel from the main branch. Transformers 5.x is required during export so the resulting model directory includes the OpenVINO tokenizer models used by the GenAI pipeline.
+The notebook uses OpenVINO >= 2026.5.0 and Optimum Intel >= 2.3.0. Transformers 5.x is required during export so the resulting model directory includes the OpenVINO tokenizer models used by the GenAI pipeline.
 
 <img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file=notebooks/z-image-turbo/README.md" />

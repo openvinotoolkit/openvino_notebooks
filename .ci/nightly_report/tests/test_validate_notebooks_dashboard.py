@@ -7,12 +7,17 @@ import sys
 from pathlib import Path
 
 import pytest
+import yaml
 from jsonschema import Draft202012Validator
 
 import validate_notebooks
 from nightly_report import fragment as fragment_module
 from nightly_report.constants import SkipReason
 from nightly_report.fragment import env_id_for, parse_pip_freeze
+from nightly_report.error_parser import analyze_failure
+from nightly_report.report_common import Warnings
+from nightly_report.results import ResultCollector
+from nightly_report.workflow import job_ignore_lists, workflow_job_spec
 from validate_notebooks import NotebookStatus, prepare_test_plan, run_subprocess_with_timeout
 
 CI_DIR = Path(__file__).resolve().parents[2]
@@ -143,6 +148,117 @@ def test_run_subprocess_harness_error(tmp_path, monkeypatch):
     assert retcode == -1
 
 
+@pytest.mark.parametrize("enabled", [False, True])
+@pytest.mark.parametrize("outcome", ["crash", "timeout", "pass"])
+def test_run_test_cell_diagnostics_are_opt_in(tmp_path, monkeypatch, capsys, restore_environ, enabled, outcome):
+    notebook = tmp_path / "demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "code", "source": "original()"}]}), encoding="utf-8")
+    patched = tmp_path / "test_demo.ipynb"
+    source = "patched_for_ci()\n\nprint('done')"
+    patched.write_text(
+        json.dumps({"cells": [{"cell_type": "markdown", "source": "# Demo"}, {"cell_type": "code", "source": source.splitlines(keepends=True)}]}),
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(validate_notebooks, "get_pip_package_version", lambda *args: "test-version")
+    monkeypatch.setattr(validate_notebooks, "collect_python_packages", lambda *args: None)
+    monkeypatch.setattr(validate_notebooks, "print_disk_usage", lambda *args: None)
+    run_process = run_subprocess_with_timeout
+
+    def fake_treon(cmd, timeout, **kwargs):
+        assert cmd == [Path(sys.executable), "-m", "treon", "--verbose", patched.name]
+        code = "import sys, time; print('Start executing cell 0'); print('Start executing cell 1', flush=True); "
+        code += {
+            "crash": "print('DeadKernelError: Kernel died'); sys.exit(7)",
+            "timeout": "time.sleep(30)",
+            "pass": "sys.exit(0)",
+        }[outcome]
+        return run_process([sys.executable, "-c", code], timeout, **kwargs)
+
+    monkeypatch.setattr(validate_notebooks, "run_subprocess_with_timeout", fake_treon)
+    log = tmp_path / "notebook.log"
+    _, retcode, _, _, _ = validate_notebooks.run_test(
+        notebook,
+        tmp_path,
+        timeout=1,
+        keep_artifacts=True,
+        report_dir=tmp_path,
+        log_file=log,
+        log_cell_on_failure=enabled,
+    )
+    assert retcode == {"crash": 7, "timeout": -42, "pass": 0}[outcome]
+    console, artifact = capsys.readouterr().out, log.read_text(encoding="utf-8")
+    if enabled and outcome != "pass":
+        block = artifact[artifact.index("[validate_notebooks cell] BEGIN") :]
+        assert block in console
+        assert "0001: patched_for_ci()" in block and "0003: print('done')" in block
+        assert "original()" not in block
+        analysis = analyze_failure(artifact, "timeout" if outcome == "timeout" else "failed")
+        assert analysis["cell_index"] == 1 and analysis["cell_source_excerpt"] == source
+    else:
+        assert "[validate_notebooks cell]" not in console + artifact
+
+
+@pytest.mark.parametrize("unwritable_log", [False, True])
+def test_cell_diagnostics_capture_tail_without_dashboard(tmp_path, capsys, unwritable_log):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "code", "source": "inference()"}]}), encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+    # Enough output to leave the last marker in the reader queue when the child exits; no final newline.
+    code = "import sys; sys.stdout.write('noise\\n' * 5000 + 'Start executing cell 0'); sys.exit(2)"
+    retcode, _ = run_subprocess_with_timeout([sys.executable, "-c", code], 30, cell_diagnostics=diagnostics, log_file=tmp_path if unwritable_log else None)
+    assert retcode == 2
+    assert "[validate_notebooks cell] 0001: inference()" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize(
+    "marker,cell_type,source,reason",
+    [
+        (None, "code", "run()", "no Treon cell marker"),
+        (2, "code", "run()", "Treon appends unittest/doctest"),
+        (0, "markdown", "# Description", "not executable code"),
+        (0, "code", "", "not executable code"),
+    ],
+)
+def test_cell_diagnostics_do_not_guess_source(tmp_path, marker, cell_type, source, reason):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": cell_type, "source": source}]}), encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+    if marker is not None:
+        diagnostics.observe(f"Start executing cell {marker}\n")
+    block = diagnostics.format(-42, 30)
+    assert reason in block
+    assert "[validate_notebooks cell] 0001:" not in block
+
+
+@pytest.mark.parametrize("source", ["\n".join(f"line_{i}()" for i in range(81)), "x" + "\u03bb" * 9000], ids=["line-limit", "utf8-limit"])
+def test_cell_diagnostics_bound_source(tmp_path, source):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text(json.dumps({"cells": [{"cell_type": "code", "source": source}]}), encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+    diagnostics.observe("Start executing cell 0")
+    block = diagnostics.format(1, 30)
+    lines = [line.split(": ", 1)[1] for line in block.splitlines() if line.startswith("[validate_notebooks cell] 00")]
+    bounded = "\n".join(lines)
+    assert len(lines) <= 80 and len(bounded.encode("utf-8")) <= 16 * 1024
+    assert source.startswith(bounded) and "\ufffd" not in bounded
+    assert "Source truncated" in block
+
+
+@pytest.mark.parametrize("method", ["observe", "format"])
+def test_cell_diagnostic_failure_preserves_exit_code(tmp_path, monkeypatch, capsys, method):
+    notebook = tmp_path / "test_demo.ipynb"
+    notebook.write_text('{"cells": []}', encoding="utf-8")
+    diagnostics = validate_notebooks.NotebookCellDiagnostics(notebook)
+
+    def broken_format(*args):
+        raise ValueError("invalid cell source")
+
+    monkeypatch.setattr(diagnostics, method, broken_format)
+    retcode, _ = run_subprocess_with_timeout([sys.executable, "-c", "print('output'); raise SystemExit(7)"], 30, cell_diagnostics=diagnostics)
+    assert retcode == 7
+    assert "notebook cell diagnostics: ValueError: invalid cell source" in capsys.readouterr().out
+
+
 # --- prepare_test_plan ---------------------------------------------------------------------------------------------------
 
 
@@ -162,7 +278,11 @@ def skip_files(tmp_path):
     skip_config = tmp_path / "skipped.yml"
     skip_config.write_text(SKIP_CONFIG, encoding="utf-8")
     ignore_txt = tmp_path / "ignore.txt"
-    ignore_txt.write_text("notebooks/ignored/ignored.ipynb\nnotebooks/skipcfg/skipcfg.ipynb\nnotebooks/outofscope/outofscope.ipynb\n", encoding="utf-8")
+    ignore_txt.write_text(
+        "# Missing wheel\nnotebooks/ignored/ignored.ipynb\n# Also in the skip config\nnotebooks/skipcfg/skipcfg.ipynb\n"
+        "# Outside this batch\nnotebooks/outofscope/outofscope.ipynb\n",
+        encoding="utf-8",
+    )
     return skip_config, ignore_txt
 
 
@@ -206,6 +326,72 @@ def test_prepare_test_plan_without_test_list(tmp_path, skip_files):
     }
 
 
+@pytest.mark.parametrize(
+    "workflow, job_key, os_name, device",
+    [
+        ("treon_nightly.yml", "build_treon_linux", "ubuntu-22.04", "cpu"),
+        ("treon_nightly.yml", "build_treon_windows", "windows-2022", "cpu"),
+        ("treon_nightly.yml", "build_treon_igpu", "ubuntu-22.04", "igpu"),
+        ("treon_nightly.yml", "build_treon_dgpu", "ubuntu-22.04", "dgpu"),
+        ("treon_precommit.yml", "build_treon_linux", "ubuntu-22.04", "cpu"),
+        ("treon_precommit.yml", "build_treon_windows", "windows-2022", "cpu"),
+    ],
+)
+@pytest.mark.parametrize("python_version, expected_skip", [("3.11", False), ("3.12", False), ("3.13", False), ("3.14", True)])
+def test_python_314_skip_list_filters_both_workflows(tmp_path, workflow, job_key, os_name, device, python_version, expected_skip):
+    repo_root = CI_DIR.parent
+    jobs = yaml.safe_load((repo_root / ".github/workflows" / workflow).read_text(encoding="utf-8"))["jobs"]
+    spec = workflow_job_spec(jobs[job_key])
+    ignore_lists = job_ignore_lists({job_key: spec}, job_key, device, os_name, python_version, [])
+    assert (".ci/py314_incompatible.txt" in ignore_lists) is expected_skip
+
+    normalized_names = ["ernie-image", "flux.2-klein", "qwen-image-2.1"]
+    pickle_names = ["language-quantize-bert"]
+    if device == "cpu":
+        # These notebooks already have separate GPU exclusions.
+        normalized_names += ["ministral-3", "qwen3-asr", "text-to-speech-genai"]
+        pickle_names += ["depth-anything", "siglip-zero-shot-image-classification", "whisper-asr-genai"]
+    names = ["llm-code-assistant", "qwen3guard-stream", "inpainting-genai", "deepseek-r1", *normalized_names, *pickle_names, "unrelated"]
+    notebooks_dir = make_notebooks(tmp_path, names, patched=False)
+    skip_config = tmp_path / "empty.yml"
+    skip_config.write_text("[]\n", encoding="utf-8")
+    validation_config = {"os": os_name, "python": python_version, "device": "gpu" if device in ("igpu", "dgpu") else device}
+    ignore_list_paths = [str(repo_root / item) for item in ignore_lists]
+    test_plan = prepare_test_plan(validation_config, None, str(skip_config), ignore_list_paths, notebooks_dir)
+    for name in names[:-1]:
+        report = test_plan[Path(name) / f"{name}.ipynb"]
+        assert (report["status"], report["skip_reason"]) == ((NotebookStatus.SKIPPED, SkipReason.IGNORE_LIST) if expected_skip else ("", None))
+    assert (test_plan[Path("unrelated/unrelated.ipynb")]["status"], test_plan[Path("unrelated/unrelated.ipynb")]["skip_reason"]) == ("", None)
+    sources = validate_notebooks.get_ignore_list_sources(ignore_list_paths, notebooks_dir)
+    for name in names[:-1]:
+        assert sources.get(f"{name}/{name}.ipynb") == ("py314_incompatible.txt" if expected_skip else None)
+
+
+@pytest.mark.parametrize(
+    "job_key, os_name, device, name, reason, source",
+    [
+        ("build_treon_linux", "ubuntu-22.04", "cpu", "language-quantize-bert", SkipReason.IGNORE_LIST, "py314_incompatible.txt"),
+        ("build_treon_windows", "windows-2022", "cpu", "language-quantize-bert", SkipReason.SKIP_CONFIG, None),
+        ("build_treon_igpu", "ubuntu-22.04", "igpu", "aloha-act", SkipReason.IGNORE_LIST, "not_allowed_resources.txt"),
+        ("build_treon_dgpu", "ubuntu-22.04", "dgpu", "detectron2-to-openvino", SkipReason.IGNORE_LIST, "not_allowed_resources.txt"),
+    ],
+)
+def test_nightly_python_314_skip_preserves_existing_precedence(job_key, os_name, device, name, reason, source):
+    repo_root = CI_DIR.parent
+    jobs = yaml.safe_load((repo_root / ".github/workflows/treon_nightly.yml").read_text(encoding="utf-8"))["jobs"]
+    spec = workflow_job_spec(jobs[job_key])
+    ignore_lists = job_ignore_lists({job_key: spec}, job_key, device, os_name, "3.14", [])
+    collector = ResultCollector(None, "notebooks", None, repo_root, ".ci/skipped_notebooks.yml", Warnings())
+    job = {
+        "_os": os_name,
+        "_python": "3.14",
+        "_test_device": "gpu" if device in ("igpu", "dgpu") else device,
+        "_ignore_lists": ignore_lists,
+        "config_id": job_key,
+    }
+    assert collector._skip_reasons(job)[f"{name}/{name}.ipynb"] == (reason, source)
+
+
 # --- main() with a fake run_test -------------------------------------------------------------------------------------------
 
 
@@ -214,10 +400,23 @@ class FakeRunTest:
 
     def __init__(self):
         self.calls = []
+        self.log_cell_flags = []
 
-    def __call__(self, notebook_path, root, timeout=7200, keep_artifacts=False, report_dir=".", source_venv_path=None, log_file=None, stats=None):
+    def __call__(
+        self,
+        notebook_path,
+        root,
+        timeout=7200,
+        keep_artifacts=False,
+        report_dir=".",
+        source_venv_path=None,
+        log_file=None,
+        stats=None,
+        log_cell_on_failure=False,
+    ):
         name = Path(notebook_path).stem
         self.calls.append((name, log_file, stats))
+        self.log_cell_flags.append(log_cell_on_failure)
         patched = f"test_{Path(notebook_path).name}"
         if name == "missing":
             return None
@@ -279,6 +478,29 @@ DASHBOARD_ARGS = ["--run_id", "123", "--run_attempt", "2", "--job_id", "", "--ba
 def read_csv(path: Path) -> list[dict]:
     with path.open(encoding="utf-8") as f:
         return list(csv.DictReader(f))
+
+
+def test_main_accepts_python_314_and_rejects_unsupported_version(main_setup):
+    run_main, _, tmp_path = main_setup
+    dashboard_dir = tmp_path / "dashboard_314"
+    run_main("--python", "3.14", "--dashboard_dir", str(dashboard_dir), *DASHBOARD_ARGS, report_dir="report_314")
+    data = assert_valid_fragment(dashboard_dir / "fragment.json")
+    assert data["job"]["python"] == "3.14"
+    assert {row["name"]: row["status"] for row in read_csv(tmp_path / "report_314" / "test_report.csv")}["pass/pass.ipynb"] == "SUCCESS"
+    with pytest.raises(SystemExit) as exc:
+        run_main("--python", "3.15")
+    assert exc.value.code == 2
+
+
+def test_main_cell_logging_flag_preserves_results(main_setup):
+    run_main, fake, tmp_path = main_setup
+    plain_exit = run_main(report_dir="plain")
+    assert not any(fake.log_cell_flags)
+    fake.log_cell_flags.clear()
+    logged_exit = run_main("--log_cell_on_failure", report_dir="logged")
+    assert all(fake.log_cell_flags)
+    assert logged_exit == plain_exit
+    assert read_csv(tmp_path / "plain" / "test_report.csv") == read_csv(tmp_path / "logged" / "test_report.csv")
 
 
 def test_main_device_tag(main_setup):
@@ -522,7 +744,7 @@ def test_main_end_to_end_with_treon(tmp_path, monkeypatch, restore_environ):
         "--os",
         "ubuntu-22.04",
         "--python",
-        "3.11",
+        f"{sys.version_info.major}.{sys.version_info.minor}",
         "--device",
         "cpu",
         "--timeout",
@@ -556,4 +778,4 @@ def test_main_end_to_end_with_treon(tmp_path, monkeypatch, restore_environ):
     for result in results.values():
         assert result["peak_rss_bytes"] and result["peak_rss_bytes"] > 0
         assert result["env_id"] and (dashboard_dir / "envs" / f"{result['env_id']}.txt").is_file()
-        assert result["openvino_before"] is None and result["duration_s"] > 0
+        assert result["openvino_before"] == result["packages"].get("openvino") and result["duration_s"] > 0
