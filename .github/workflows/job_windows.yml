@@ -135,7 +135,7 @@ jobs:
           cat test_notebooks.txt
 
       - name: Setup Python ${{ inputs.python }}
-        uses: openvinotoolkit/openvino/.github/actions/setup_python@1c04ce3ea0fca5dbb8fc04521f589e9dde39ac27
+        uses: openvinotoolkit/openvino/.github/actions/setup_python@30fee4d1d75ed33e141274990c93f8452384a7ef
         with:
           version: ${{ inputs.python }}
           pip-cache-path: ${{ env.PIP_CACHE_PATH }}
