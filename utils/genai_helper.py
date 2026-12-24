@@ -140,8 +140,9 @@ class IterableStreamer(ov_genai.StreamerBase):
         if len(text) > self.print_len:
             word = text[self.print_len :]
             self.write_word(word)
-            self.tokens_cache = []
-            self.print_len = 0
+        self.tokens_cache = []
+        self.decoded_lengths = []
+        self.print_len = 0
         self.last_generated_length = self._current_length
         self._current_length = 0
         self.text_queue.put(None)
