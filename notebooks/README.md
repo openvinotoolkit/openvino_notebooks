@@ -124,6 +124,7 @@
 ## API Overview
 
 - [Text to Image pipeline and OpenVINO with Generate API](./text-to-image-genai/text-to-image-genai.ipynb)
+- [Recovering an OpenVINO telemetry forecast after missing samples](./stateful-telemetry-recovery/stateful-telemetry-recovery.ipynb)
 - [Quantize Speech Recognition Models with accuracy control using NNCF PTQ API](./speech-recognition-quantization/speech-recognition-quantization-wav2vec2.ipynb)
 - [Post-Training Quantization of PyTorch models with NNCF](./pytorch-post-training-quantization-nncf/pytorch-post-training-quantization-nncf.ipynb)
 - [Optimize Preprocessing](./optimize-preprocessing/optimize-preprocessing.ipynb)
