@@ -753,7 +753,7 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
     Convert network result of floating point numbers to an RGB image with
     integer values from 0-255 by applying a colormap.
 
-    :param result: A single network result after converting to pixel values in H,W or 1,H,W shape.
+    :param result: Finite integer class IDs in H,W or 1,H,W shape. Integer-valued floats are accepted.
     :param colormap: A numpy array of shape (num_classes, 3) with an RGB value per class.
     :param remove_holes: If True, remove holes in the segmentation result.
     :return: An RGB image where each pixel is an uint8 value according to colormap.
@@ -777,6 +777,10 @@ def segmentation_map_to_image(result, colormap, remove_holes: bool = False):
             "different output values. Please make sure to convert the network output to "
             "pixel values before calling this function."
         )
+
+    if np.issubdtype(result.dtype, np.floating):
+        if not np.isfinite(unique_values).all() or np.any(unique_values != np.trunc(unique_values)):
+            raise ValueError("Expected finite integer class indices in the segmentation result.")
 
     if np.any(unique_values < 0) or np.any(unique_values >= num_classes):
         raise ValueError(
