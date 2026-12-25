@@ -98,6 +98,22 @@ def test_segmentation_map_to_image_out_of_range_class_indices(sample_colormap):
         segmentation_map_to_image(result, sample_colormap)
 
 
+@pytest.mark.parametrize("invalid_id", [0.5, np.nan, np.inf, -np.inf])
+def test_segmentation_map_to_image_rejects_invalid_float_ids(invalid_id, sample_colormap):
+    result = np.array([[0, invalid_id]], dtype=np.float32)
+
+    with pytest.raises(ValueError, match="finite integer"):
+        segmentation_map_to_image(result, sample_colormap)
+
+
+def test_segmentation_map_to_image_accepts_integer_valued_floats(sample_colormap):
+    result = np.array([[0.0, 2.0, 1.0]], dtype=np.float32)
+
+    mask = segmentation_map_to_image(result, sample_colormap)
+
+    np.testing.assert_array_equal(mask, sample_colormap[[[0, 2, 1]]])
+
+
 def test_segmentation_map_to_image_remove_holes(sample_colormap):
     # Ring of class 1 around a hole of class 0
     result = np.ones((7, 7), dtype=np.int32)
