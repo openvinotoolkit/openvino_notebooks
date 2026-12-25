@@ -38,19 +38,29 @@ def _cosine_distance(a, b, data_is_normalized=False):
         An LxM matrix of L samples of dimensionality M.
     data_is_normalized : Optional[bool]
         If True, assumes rows in a and b are unit length vectors.
-        Otherwise, a and b are explicitly normalized to lenght 1.
+        Otherwise, a and b are explicitly normalized to unit length.
 
     Returns
     -------
     ndarray
-        Returns a matrix of size len(a), len(b) such that eleement (i, j)
-        contains the squared distance between `a[i]` and `b[j]`.
+        Pairwise cosine distances of shape (len(a), len(b)). When normalizing
+        the inputs, pairs involving a zero vector have infinite cost.
 
     """
-    if not data_is_normalized:
-        a = np.asarray(a) / np.linalg.norm(a, axis=1, keepdims=True)
-        b = np.asarray(b) / np.linalg.norm(b, axis=1, keepdims=True)
-    return 1.0 - np.dot(a, b.T)
+    if data_is_normalized:
+        return 1.0 - np.dot(a, b.T)
+
+    a_norm = np.linalg.norm(a, axis=1, keepdims=True)
+    b_norm = np.linalg.norm(b, axis=1, keepdims=True)
+    a = np.asarray(a) / np.where(a_norm == 0, 1, a_norm)
+    b = np.asarray(b) / np.where(b_norm == 0, 1, b_norm)
+
+    # Exclude missing appearance features from the nearest-neighbor minimum.
+    # min_cost_matching gates these pairs before calling the assignment solver.
+    distances = 1.0 - np.dot(a, b.T)
+    distances[a_norm[:, 0] == 0, :] = np.inf
+    distances[:, b_norm[:, 0] == 0] = np.inf
+    return distances
 
 
 def _nn_euclidean_distance(x, y):
