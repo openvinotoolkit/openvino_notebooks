@@ -294,6 +294,39 @@ def test_download_file_accepts_gzip_response(tmp_path):
     assert not (tmp_path / "model.bin.part").exists()
 
 
+@pytest.mark.parametrize("interrupted", [True, False])
+def test_overlapping_downloads_publish_only_complete_files(tmp_path, interrupted):
+    url = "https://example.com/model.bin"
+    target = tmp_path / "model.bin"
+    outer, inner = MagicMock(), MagicMock()
+    outer.headers = inner.headers = {}
+    inner.iter_content.return_value = iter([b"complete model"])
+
+    def chunks():
+        yield b"first"
+        # Interleave a second call before the first stream finishes, without threads or sleeps.
+        assert not target.exists()
+        download_file(url, directory=tmp_path, show_progress=False)
+        assert target.read_bytes() == b"complete model"
+        if interrupted:
+            raise ConnectionError("interrupted")
+        yield b" file"
+
+    outer.iter_content.return_value = chunks()
+    with patch("requests.get", side_effect=[outer, inner]), patch("tqdm.notebook.tqdm_notebook"):
+        if interrupted:
+            with pytest.raises(ConnectionError, match="interrupted"):
+                download_file(url, directory=tmp_path, show_progress=False)
+            assert target.read_bytes() == b"complete model"
+        else:
+            assert download_file(url, directory=tmp_path, show_progress=False) == target.resolve()
+            assert target.read_bytes() == b"first file"
+
+    assert list(tmp_path.iterdir()) == [target]
+    outer.close.assert_called_once()
+    inner.close.assert_called_once()
+
+
 @pytest.fixture
 def notebook_example_response(monkeypatch):
     content = b"example PNG data"
