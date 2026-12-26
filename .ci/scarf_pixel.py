@@ -8,7 +8,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 def get_scarf_tag(file_path: Path) -> str:
     if file_path.is_absolute():
         file_path = file_path.relative_to(REPO_ROOT)
-    return f'<img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file={str(file_path)}" />'
+    return f'<img referrerpolicy="no-referrer-when-downgrade" src="https://static.scarf.sh/a.png?x-pxid=5b5a4db0-7875-4bfb-bdbd-01698b5b1a77&file={file_path.as_posix()}" />'
 
 
 def check_scarf_tag(file_path: Path) -> bool:
@@ -22,7 +22,7 @@ def check_scarf_tag(file_path: Path) -> bool:
 
 def check_scarf_tag_in_notebook(notebook_path: Path) -> bool:
     expected_scarf_tag = get_scarf_tag(notebook_path)
-    with open(notebook_path, "r") as notebook_file:
+    with open(notebook_path, "r", encoding="utf-8") as notebook_file:
         nb_node: nbformat.NotebookNode = nbformat.read(notebook_file, as_version=4)
         first_cell_source: str = nb_node["cells"][0]["source"]
         first_cell_source_lines = first_cell_source.split("\n")
@@ -46,7 +46,7 @@ def add_scarf_tag(file_path: Path):
 
 
 def add_scarf_tag_to_notebook(notebook_path: Path):
-    with open(notebook_path, "r") as fr:
+    with open(notebook_path, "r", encoding="utf-8") as fr:
         nb_node: nbformat.NotebookNode = nbformat.read(fr, as_version=4)
         first_cell_source: str = nb_node["cells"][0]["source"]
         first_cell_source_lines = first_cell_source.split("\n")
@@ -54,7 +54,7 @@ def add_scarf_tag_to_notebook(notebook_path: Path):
         first_cell_source_lines.append(get_scarf_tag(notebook_path))
         first_cell_source_lines.append("")
         nb_node["cells"][0]["source"] = "\n".join(first_cell_source_lines)
-    with open(notebook_path, "w") as fw:
+    with open(notebook_path, "w", encoding="utf-8") as fw:
         nbformat.write(nb_node, fw)
 
 
