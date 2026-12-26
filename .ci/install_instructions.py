@@ -19,7 +19,7 @@ def find_toc_cell(nb_node: nbformat.NotebookNode) -> tuple[Optional[str], Option
 
 
 def check_install_instructions(notebook_path: Path) -> bool:
-    with open(notebook_path, "r") as notebook_file:
+    with open(notebook_path, "r", encoding="utf-8") as notebook_file:
         nb_node: nbformat.NotebookNode = nbformat.read(notebook_file, as_version=4)
         cell_source, i = find_toc_cell(nb_node)
         if not cell_source:
@@ -29,7 +29,7 @@ def check_install_instructions(notebook_path: Path) -> bool:
 
 
 def add_install_instructions(notebook_path: Path):
-    with open(notebook_path, "r") as fr:
+    with open(notebook_path, "r", encoding="utf-8") as fr:
         nb_node: nbformat.NotebookNode = nbformat.read(fr, as_version=4)
         cell_source, i = find_toc_cell(nb_node)
         if not cell_source:
@@ -38,7 +38,7 @@ def add_install_instructions(notebook_path: Path):
         cell_source_lines = cell_source.split("\n")
         cell_source_lines.append(INSTALL_INSTRUCTIONS_CONTENT)
         nb_node["cells"][i]["source"] = "\n".join(cell_source_lines)
-    with open(notebook_path, "w") as fw:
+    with open(notebook_path, "w", encoding="utf-8") as fw:
         nbformat.write(nb_node, fw)
 
 

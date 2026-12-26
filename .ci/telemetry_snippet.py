@@ -22,7 +22,7 @@ def check_telemetry_snippet(notebook_path: Path) -> bool:
         print(f'Invalid file extension at path "{str(notebook_path)}". Only .ipynb files are supported.')
         return False
     telemetry_snippet = _get_telemetry_snippet(notebook_path)
-    with open(notebook_path, "r") as notebook_file:
+    with open(notebook_path, "r", encoding="utf-8") as notebook_file:
         nb_node: nbformat.NotebookNode = nbformat.read(notebook_file, as_version=4)
     for cell in nb_node["cells"]:
         if cell["cell_type"] != "code":
@@ -36,7 +36,7 @@ def check_telemetry_snippet(notebook_path: Path) -> bool:
 def _add_telemetry_snippet(notebook_path: Path):
     if notebook_path.suffix != ".ipynb":
         raise Exception(f'Invalid file extension at path "{str(notebook_path)}". Only .ipynb files are supported.')
-    with open(notebook_path, "r") as fr:
+    with open(notebook_path, "r", encoding="utf-8") as fr:
         nb_node: nbformat.NotebookNode = nbformat.read(fr, as_version=4)
         # Add the snippet to the code cell following the one that fetches the helper files
         code_cell_indices = [i for i, cell in enumerate(nb_node["cells"]) if cell["cell_type"] == "code"]
@@ -45,7 +45,7 @@ def _add_telemetry_snippet(notebook_path: Path):
                 target = code_cell_indices[position + 1] if position + 1 < len(code_cell_indices) else i
                 nb_node["cells"][target]["source"] += "\n\n" + _get_telemetry_snippet(notebook_path)
                 break
-    with open(notebook_path, "w") as fw:
+    with open(notebook_path, "w", encoding="utf-8") as fw:
         nbformat.write(nb_node, fw)
 
 

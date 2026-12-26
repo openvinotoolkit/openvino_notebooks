@@ -8,9 +8,14 @@ from textwrap import dedent
 
 import nbformat
 import requests
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import pytest
-from scarf_pixel import check_scarf_tag
+import install_instructions
+import scarf_pixel
+import telemetry_snippet
+from install_instructions import add_install_instructions, check_install_instructions
+from scarf_pixel import add_scarf_tag, check_scarf_tag, get_scarf_tag
+from telemetry_snippet import _add_telemetry_snippet, check_telemetry_snippet
 from patch_notebooks import remove_ov_install
 
 import toml
@@ -138,6 +143,51 @@ def test_patch_notebooks_keeps_unicode_with_cp1252_stdout(tmp_path):
     assert "Processed example.ipynb:" in result.stdout
     patched = nbformat.read(tmp_path / "test_example.ipynb", as_version=4)
     assert patched.cells[0].source == "# Modified for testing\n" + target
+
+
+# Every notebook has this link. U+FE0F is encoded with the byte 0x8F in UTF-8,
+# which cp1252 (the default encoding on Windows) cannot decode.
+BACK_TO_TOP = "[back to top \u2b06\ufe0f](#Table-of-contents:)"
+
+
+@pytest.fixture
+def cp1252_default_open(monkeypatch):
+    """Make open() without an encoding use cp1252 in the checkers, as it does on Windows."""
+
+    def windows_open(file, mode="r", *args, encoding=None, **kwargs):
+        if "b" not in mode and encoding is None:
+            encoding = "cp1252"
+        return open(file, mode, *args, encoding=encoding, **kwargs)
+
+    for module in (scarf_pixel, telemetry_snippet, install_instructions):
+        monkeypatch.setattr(module, "open", windows_open, raising=False)
+
+
+def test_scarf_tag_uses_forward_slashes():
+    tag = get_scarf_tag(PureWindowsPath("notebooks/hello-world/hello-world.ipynb"))
+
+    assert "&file=notebooks/hello-world/hello-world.ipynb" in tag
+
+
+def test_notebook_checks_handle_unicode_with_cp1252_default(tmp_path, monkeypatch, cp1252_default_open):
+    monkeypatch.chdir(tmp_path)
+    notebook = Path("example.ipynb")
+    cells = [
+        nbformat.v4.new_markdown_cell("# Example\n\n#### Table of contents:\n\n- [Run](#Run)"),
+        nbformat.v4.new_code_cell("helper_files = []"),
+        nbformat.v4.new_code_cell('print("ready")'),
+        nbformat.v4.new_markdown_cell(BACK_TO_TOP),
+    ]
+    nbformat.write(nbformat.v4.new_notebook(cells=cells), notebook)
+
+    add_scarf_tag(notebook)
+    _add_telemetry_snippet(notebook)
+    add_install_instructions(notebook)
+
+    assert check_scarf_tag(notebook)
+    assert check_telemetry_snippet(notebook)
+    assert check_install_instructions(notebook)
+    assert BACK_TO_TOP in notebook.read_text(encoding="utf-8")
 
 
 @pytest.mark.skip(reason="URL existence is tested in docker_treon")
