@@ -1633,18 +1633,18 @@ def convert_and_compress_vlm(model_id, model_config, precision, use_preconverted
     # Patch missing chat_template (e.g. LLaVA-NeXT-Video tokenizer lacks it)
     tokenizer_config_path = model_dir / "tokenizer_config.json"
     if tokenizer_config_path.exists():
-        with open(tokenizer_config_path) as f:
+        with open(tokenizer_config_path, encoding="utf-8") as f:
             tok_config = json.load(f)
         if not tok_config.get("chat_template"):
             from huggingface_hub import hf_hub_download
 
             try:
                 ct_path = hf_hub_download(pt_model_id, "chat_template.json")
-                with open(ct_path) as f:
+                with open(ct_path, encoding="utf-8") as f:
                     chat_template = json.load(f).get("chat_template")
                 if chat_template:
                     tok_config["chat_template"] = chat_template
-                    with open(tokenizer_config_path, "w") as f:
+                    with open(tokenizer_config_path, "w", encoding="utf-8") as f:
                         json.dump(tok_config, f, indent=2, ensure_ascii=False)
                     print("✅ Patched tokenizer_config.json with chat_template")
             except Exception:  # nosec B110 - optional chat_template patch, model works without it
