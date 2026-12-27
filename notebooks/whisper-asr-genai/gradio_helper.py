@@ -120,7 +120,7 @@ def make_demo(ov_pipe, model_id: str, sample_video: Optional[Path] = None):
         transcription = ov_pipe.generate(inputs["raw"], task=task.lower(), return_timestamps=True).chunks
         srt_lines = prepare_srt(transcription, duration)
         srt_path = data_path.with_suffix(".srt")
-        with srt_path.open("w") as f:
+        with srt_path.open("w", encoding="utf-8") as f:
             f.writelines(srt_lines)
 
         return [str(data_path), str(srt_path)]
