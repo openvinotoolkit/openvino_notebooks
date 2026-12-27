@@ -64,7 +64,7 @@ def show_live_inference(ie, image_paths: list, model: Model, device: str, reader
     # Perform asynchronous inference
     start_time = time.perf_counter()
 
-    while next_frame_id < len(image_paths) - 1:
+    while next_frame_id < len(image_paths):
         results = pipeline.get_result(next_frame_id_to_show)
 
         if results:
@@ -98,9 +98,9 @@ def show_live_inference(ie, image_paths: list, model: Model, device: str, reader
 
     end_time = time.perf_counter()
     duration = end_time - start_time
-    fps = len(image_paths) / duration
+    fps = next_frame_id_to_show / duration if duration else 0.0
     print(f"Loaded model to {device} in {load_end_time-load_start_time:.2f} seconds.")
-    print(f"Total time for {next_frame_id} frames: {duration:.2f} seconds, fps:{fps:.2f}")
+    print(f"Total time for {next_frame_id_to_show} frames: {duration:.2f} seconds, fps:{fps:.2f}")
 
     del pipeline.exec_net
     del pipeline
