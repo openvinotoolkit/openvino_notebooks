@@ -57,6 +57,7 @@ export const TASKS = /** @type {const} */ ({
     QUESTION_ANSWERING: 'Question Answering',
     PARAPHRASE_IDENTIFICATION: 'Paraphrase Identification',
     NAMED_ENTITY_RECOGNITION: 'Named Entity Recognition',
+    SENTENCE_SIMILARITY: 'Sentence Similarity',
   },
   AUDIO: {
     AUDIO_TO_AUDIO: 'Audio-to-Audio',
