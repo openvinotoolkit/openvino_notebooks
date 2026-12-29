@@ -7,6 +7,7 @@ ActivationMap
 activations
 AdapterConfig
 adaptively
+adaRMS
 adas
 ADE
 adversarially
@@ -241,6 +242,7 @@ demucs
 denoise
 denoised
 denoiser
+denoiser's
 denoises
 denoising
 denormalization
@@ -249,6 +251,7 @@ depainting
 deployable
 DepthAnything
 DepthAnythingV
+dequantize
 detections
 detectron
 Detectron
@@ -260,6 +263,7 @@ Dettmers
 dev
 DFL
 DFlash
+discretized
 DSpark
 dGPU
 dGPUs
@@ -393,6 +397,7 @@ GDRNPP
 GEC
 GELAN
 GELU
+GEMM
 Gemma
 gemma
 genai
@@ -679,6 +684,7 @@ mathbf
 mathpix
 MathVista
 MatMul
+MatMuls
 matplotlib
 MBs
 McNemar
@@ -768,8 +774,10 @@ Müller
 naflex
 Nakayosi
 namespace
+NaN
 nano
 nanoLLaVA
+NaNs
 nar
 NAS
 natively
@@ -851,8 +859,12 @@ OpenCompass
 OpenCV
 OpenCV's
 OpenDataLab
+openhlm
+OpenHLM
+OpenHLM's
 openjourney
 OpenMDW
+openpi
 OpenPose
 OpenShift
 OpenVINO
@@ -899,6 +911,7 @@ PaddlePaddle
 PaddlePaddle's
 PAF
 PAFs
+PaliGemma
 Panoptic
 panoptic
 paralinguistic
@@ -1015,9 +1028,11 @@ QK
 QKV
 qrcode
 quant
+quantile
 quantized
 quantizer
 quantizers
+quantizes
 Quantizing
 quantizing
 QuartzNet
@@ -1083,6 +1098,7 @@ RLCD
 RLHF
 RMBG
 RMS
+RMSE
 RMSNorm
 RoBERTa
 roberta
@@ -1135,6 +1151,7 @@ SenseVoiceSmall
 serializable
 sft
 SGD
+SHA
 ShapeNet
 ShareGPT
 Shazeer
@@ -1310,6 +1327,7 @@ Unet
 UNets
 Unimodal
 UniPC
+unnormalization
 Unsloth
 unsqueeze
 Uparrow
