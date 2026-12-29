@@ -1,4 +1,4 @@
-"""OpenHLM PyTorch wrappers for split OpenVINO conversion."""
+"""OpenHLM PyTorch wrappers and OpenVINO graph edits used by openhlm.ipynb."""
 
 import os
 import shutil
@@ -114,7 +114,7 @@ def pytorch_actions(model, inputs, num_steps=10):
 
 
 @contextmanager
-def _staged_export(output_dir: Path):
+def staged_export(output_dir: Path):
     """Yield a staging directory for prefix/denoiser IRs and move them into `output_dir` only if the block succeeds.
 
     The notebook skips conversion when denoiser.xml exists, and ov.save_model creates the .xml before the .bin is
@@ -134,18 +134,6 @@ def _staged_export(output_dir: Path):
     staging.rmdir()
 
 
-def convert_models(model, output_dir: Path):
-    images, masks, tokens, token_mask, noise = example_inputs()
-    with torch.inference_mode(), _staged_export(output_dir) as staging:
-        prefix = Prefix(model)
-        prefix_output = prefix(images, masks, tokens, token_mask)
-        prefix_graph = ov.convert_model(prefix, example_input=(images, masks, tokens, token_mask))
-        ov.save_model(prefix_graph, staging / "prefix.xml", compress_to_fp16=False)
-        del prefix_graph
-        denoise_graph = ov.convert_model(Denoise(model), example_input=(prefix_output[0], noise, torch.ones(1), *prefix_output[1:]))
-        ov.save_model(denoise_graph, staging / "denoiser.xml", compress_to_fp16=False)
-
-
 _LANGUAGE_LAYER = ".language_model.layers."
 
 # Weight groups that stay in FP16 instead of INT8. Quantizing all weights to INT8 changed the demonstration error by
@@ -159,17 +147,18 @@ INT8_KEEP_FP16 = {
 _WEIGHT_OPS = {"MatMul": 1, "Gather": 0}  # input index of the weight
 
 
-def _weighted_nodes(graph, predicate):
+def int8_excluded_weights(graph):
+    """Return the MatMul/Gather nodes whose constant weights belong to one of the INT8_KEEP_FP16 groups."""
     return [
         node
         for node in graph.get_ordered_ops()
         if node.get_type_name() in _WEIGHT_OPS
         and node.input_value(_WEIGHT_OPS[node.get_type_name()]).get_node().get_type_name() == "Constant"
-        and predicate(node.friendly_name)
+        and any(predicate(node.friendly_name) for predicate in INT8_KEEP_FP16.values())
     ]
 
 
-def _store_weights_fp16(nodes):
+def store_weights_fp16(nodes):
     """Store the weight constants of the nodes as FP16 with an FP32 decompression Convert, which halves their size on disk."""
     import openvino.opset16 as opset
 
@@ -179,49 +168,6 @@ def _store_weights_fp16(nodes):
         cast = opset.convert(opset.constant(weight.get_data().astype(np.float16)), ov.Type.f32)
         cast.get_rt_info()["decompression"] = ""
         node.input(index).replace_source_output(cast.output(0))
-
-
-def compress_weights_int8(source_dir: Path, output_dir: Path, keep_fp16=tuple(INT8_KEEP_FP16)):
-    """Compress an FP32 export to symmetric per-channel INT8 weights (weight-only, no activation calibration).
-
-    The groups named in `keep_fp16` (keys of INT8_KEEP_FP16) are stored as FP16; pass `()` to compress every weight.
-    """
-    import nncf
-
-    unknown = set(keep_fp16) - set(INT8_KEEP_FP16)
-    if unknown:
-        raise ValueError(f"Unknown weight groups {sorted(unknown)}; choose from {sorted(INT8_KEEP_FP16)}")
-    predicates = [INT8_KEEP_FP16[group] for group in keep_fp16]
-
-    def kept(name):
-        return any(predicate(name) for predicate in predicates)
-
-    source_dir = Path(source_dir)
-    core = ov.Core()
-    found = set()
-    with _staged_export(output_dir) as staging:
-        for name in ("prefix", "denoiser"):
-            graph = core.read_model(source_dir / f"{name}.xml")
-            nodes = _weighted_nodes(graph, kept)
-            found |= {group for group in keep_fp16 for node in nodes if INT8_KEEP_FP16[group](node.friendly_name)}
-            ignored = nncf.IgnoredScope(names=[node.friendly_name for node in nodes], validate=False)
-            graph = nncf.compress_weights(graph, mode=nncf.CompressWeightsMode.INT8_SYM, ignored_scope=ignored)
-            if not any(node.get_type_name() == "Constant" and node.get_output_element_type(0) == ov.Type.i8 for node in graph.get_ordered_ops()):
-                raise RuntimeError(f"No INT8 constants in the compressed {name} graph")
-            _store_weights_fp16(_weighted_nodes(graph, kept))
-            ov.save_model(graph, staging / f"{name}.xml", compress_to_fp16=False)
-        if found != set(keep_fp16):
-            raise RuntimeError(f"No weights matched the groups {sorted(set(keep_fp16) - found)}")
-
-
-def _prepare_inputs(inputs, num_steps):
-    if num_steps < 1:
-        raise ValueError("num_steps must be positive")
-    images, masks, tokens, token_mask, noise = (value.detach().cpu().numpy() for value in inputs)
-    expected_shapes = ((1, 3, 3, 224, 224), (1, 3), (1, 200), (1, 200), (1, 50, 34))
-    if tuple(x.shape for x in (images, masks, tokens, token_mask, noise)) != expected_shapes:
-        raise ValueError(f"Expected input shapes {expected_shapes}")
-    return images, masks, tokens, token_mask, noise
 
 
 _KEEP_FP32 = "precise_0"  # rt_info key of ov::disable_fp16_compression
@@ -265,16 +211,25 @@ def _fp32_time_embedding(graph):
 
 
 def _unfuse_rms(graph):
-    # GPU RMS fusion produces an FP16 primitive even when its source nodes are marked FP32.
+    # GPU RMS fusion produces an FP16 primitive even when its source nodes are marked FP32, and the FP16 mean square
+    # overflows on some frames. The fusion matches ReduceMean(x^2), so the mean square is written as ReduceSum(x^2) / N.
     import openvino.opset16 as opset
 
-    for node in graph.get_ordered_ops():
-        if node.get_type_name() != "Power":
+    for mean in [node for node in graph.get_ordered_ops() if node.get_type_name() == "ReduceMean"]:
+        square = mean.input_value(0).get_node()
+        if square.get_type_name() == "Power":
+            exponent = square.input_value(1).get_node()
+            if exponent.get_type_name() != "Constant" or not np.all(exponent.get_data() == 2):
+                continue
+        elif square.get_type_name() != "Multiply" or square.input_value(0) != square.input_value(1):
             continue
-        exponent = node.input_value(1).get_node()
-        if exponent.get_type_name() == "Constant" and np.all(exponent.get_data() == 2):
-            value = node.input_value(0)
-            node.output(0).replace(opset.multiply(value, value, name=node.friendly_name).output(0))
+        axes = mean.input_value(1).get_node()
+        shape = mean.get_input_partial_shape(0)
+        if axes.get_type_name() != "Constant" or not shape.is_static:
+            continue
+        count = int(np.prod([shape.to_shape()[axis] for axis in np.atleast_1d(axes.get_data())]))
+        total = opset.reduce_sum(mean.input_value(0), mean.input_value(1), keep_dims=mean.get_keep_dims())
+        mean.output(0).replace(opset.multiply(total, opset.constant(np.float32(1.0 / count)), name=mean.friendly_name).output(0))
 
 
 def keep_sensitive_ops_fp32(graph):
@@ -304,53 +259,3 @@ def keep_sensitive_ops_fp32(graph):
             continue
         _keep_fp32(node)
     return graph
-
-
-PRECISIONS = {"f32": "f32", "f16": "f16", "mixed": "f16"}
-
-
-class OpenHLMOpenVINO:
-    def __init__(self, output_dir: Path, device="CPU", precision_hint="f32"):
-        if precision_hint not in PRECISIONS:
-            raise ValueError(f"precision_hint must be one of {sorted(PRECISIONS)}")
-        core = ov.Core()
-        options = {"INFERENCE_PRECISION_HINT": PRECISIONS[precision_hint]}
-        prefix_graph = core.read_model(Path(output_dir) / "prefix.xml")
-        input_shapes = ((1, 3, 3, 224, 224), (1, 3), (1, 200), (1, 200))
-        prefix_graph.reshape({prefix_graph.input(i): list(shape) for i, shape in enumerate(input_shapes)})
-
-        cache_shapes = [list(port.get_shape()) for port in prefix_graph.outputs]
-        step_graph = core.read_model(Path(output_dir) / "denoiser.xml")
-        step_shapes = (cache_shapes[0], (1, 50, 34), (1,), *cache_shapes[1:])
-        step_graph.reshape({step_graph.input(i): list(shape) for i, shape in enumerate(step_shapes)})
-        if precision_hint == "mixed":
-            keep_sensitive_ops_fp32(prefix_graph)
-            keep_sensitive_ops_fp32(step_graph)
-        self.prefix = core.compile_model(prefix_graph, device, options)
-        self.denoiser = core.compile_model(step_graph, device, options)
-
-    @property
-    def execution_devices(self):
-        return {
-            "prefix": self.prefix.get_property("EXECUTION_DEVICES"),
-            "denoiser": self.denoiser.get_property("EXECUTION_DEVICES"),
-        }
-
-    def infer(self, inputs, num_steps=10):
-        images, masks, tokens, token_mask, noise = _prepare_inputs(inputs, num_steps)
-        prefix_result = self.prefix((images, masks, tokens, token_mask))
-        cache = [prefix_result[port] for port in self.prefix.outputs]
-
-        actions = noise.copy()
-        time = np.float32(1.0)
-        dt = np.float32(-1.0 / num_steps)
-        for _ in range(num_steps):
-            result = self.denoiser((cache[0], actions, np.array([time], dtype=np.float32), *cache[1:]))
-            actions = actions + dt * result[self.denoiser.output(0)]
-            time = np.float32(time + dt)
-        return actions
-
-
-def run_openvino(output_dir: Path, inputs, num_steps=10, device="CPU", precision_hint="f32"):
-    _prepare_inputs(inputs, num_steps)
-    return OpenHLMOpenVINO(output_dir, device=device, precision_hint=precision_hint).infer(inputs, num_steps=num_steps)

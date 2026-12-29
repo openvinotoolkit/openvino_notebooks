@@ -242,7 +242,6 @@ demucs
 denoise
 denoised
 denoiser
-denoiser's
 denoises
 denoising
 denormalization
@@ -251,7 +250,6 @@ depainting
 deployable
 DepthAnything
 DepthAnythingV
-dequantize
 detections
 detectron
 Detectron
@@ -399,7 +397,6 @@ GDRNPP
 GEC
 GELAN
 GELU
-GEMM
 Gemma
 gemma
 genai
@@ -779,7 +776,6 @@ namespace
 NaN
 nano
 nanoLLaVA
-NaNs
 nar
 NAS
 natively
@@ -1037,7 +1033,6 @@ quantile
 quantized
 quantizer
 quantizers
-quantizes
 Quantizing
 quantizing
 QuartzNet
@@ -1103,7 +1098,6 @@ RLCD
 RLHF
 RMBG
 RMS
-RMSE
 RMSNorm
 RoBERTa
 roberta

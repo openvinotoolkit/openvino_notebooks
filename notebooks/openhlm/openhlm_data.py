@@ -2,6 +2,8 @@
 
 Frames come from the public OpenHLM-data G1 12-task teleoperation subset. Preprocessing follows the openpi pi0.5
 pipeline used by the checkpoint: quantile-normalized state, discretized into the prompt, images scaled to [-1, 1].
+The quantile normalization and its inverse follow `openpi.transforms`, and the 256-bin state discretization follows
+`openpi.models.tokenizer`, in the openpi copy of https://github.com/OpenHLM-project/OpenHLM (Apache-2.0).
 """
 
 import hashlib
@@ -29,27 +31,6 @@ def manifest_digest(manifest):
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def build_manifest(episodes, task_of_episode, samples_per_task, seed=0):
-    """Draw `samples_per_task` frames per task from distinct episodes.
-
-    `rank` orders the draws inside a task, so the first N ranks form nested evaluation slices. Frames are chosen so that
-    the 50-step demo chunk stays inside one parquet row group and one episode.
-    """
-    rng = np.random.default_rng(seed)
-    by_task = {}
-    for episode in sorted(episodes):
-        by_task.setdefault(task_of_episode[episode], []).append(episode)
-    samples = []
-    for task, members in sorted(by_task.items()):
-        chosen = rng.choice(members, size=min(samples_per_task, len(members)), replace=False)
-        for rank, episode in enumerate(int(e) for e in chosen):
-            valid = [t for t in range(episodes[episode] - HORIZON + 1) if t % ROW_GROUP + HORIZON <= ROW_GROUP]
-            samples.append({"rank": rank, "task": int(task), "episode": episode, "frame": int(rng.choice(valid)), "noise_seed": int(rng.integers(1 << 31))})
-    samples.sort(key=lambda s: (s["rank"], s["task"]))
-    manifest = {"dataset": DATASET_ID, "revision": DATASET_REVISION, "subset": SUBSET, "samples": samples}
-    return {**manifest, "sha256": manifest_digest(manifest)}
-
-
 def load_manifest(path, samples_per_task):
     manifest = json.loads(Path(path).read_text())
     if manifest["sha256"] != manifest_digest(manifest):
@@ -60,11 +41,17 @@ def load_manifest(path, samples_per_task):
     return {**manifest, "samples": samples}
 
 
-def ensure_tokenizer(directory):
+def ensure_tokenizer(directory, timeout=60):
     path = Path(directory) / "paligemma_tokenizer.model"
     if not path.exists():
         path.parent.mkdir(parents=True, exist_ok=True)
-        urllib.request.urlretrieve(TOKENIZER_URL, path)
+        with urllib.request.urlopen(TOKENIZER_URL, timeout=timeout) as response:
+            content = response.read()
+        if hashlib.sha256(content).hexdigest() != TOKENIZER_SHA256:
+            raise RuntimeError(f"Unexpected content downloaded from {TOKENIZER_URL}")
+        partial = path.with_suffix(".partial")
+        partial.write_bytes(content)
+        partial.replace(path)
     if hashlib.sha256(path.read_bytes()).hexdigest() != TOKENIZER_SHA256:
         raise RuntimeError(f"Unexpected tokenizer file {path}; delete it and retry")
     return path
@@ -117,15 +104,6 @@ def fetch_task_names():
 
     lines = HfFileSystem().cat(_dataset_path("meta/tasks.jsonl")).decode().splitlines()
     return {row["task_index"]: row["task"] for row in map(json.loads, lines)}
-
-
-def fetch_episode_table():
-    """Episode lengths and task indices from the dataset metadata (used to build a manifest)."""
-    from huggingface_hub import HfFileSystem
-
-    index = {name: task for task, name in fetch_task_names().items()}
-    rows = [json.loads(line) for line in HfFileSystem().cat(_dataset_path("meta/episodes.jsonl")).decode().splitlines()]
-    return {r["episode_index"]: r["length"] for r in rows}, {r["episode_index"]: index[r["tasks"][0]] for r in rows}
 
 
 class Preprocessor:

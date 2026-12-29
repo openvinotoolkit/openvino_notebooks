@@ -520,9 +520,15 @@
         - macos-13
         - ubuntu-22.04
         - windows-2022
-# OpenHLM pins numpy<2, which has no Python 3.13 wheel (Python 3.14 is in py314_incompatible.txt).
+# Each OpenHLM run downloads a 7 GiB checkpoint and writes a 12 GiB FP32 IR, so it is skipped in precommit
+# pending maintainer agreement and tested manually end to end instead.
+# OpenHLM also pins numpy<2, which has no Python 3.13 wheel (Python 3.14 is in py314_incompatible.txt).
 - notebook: notebooks/openhlm/openhlm.ipynb
   skips:
+    - os:
+        - macos-13
+        - ubuntu-22.04
+        - windows-2022
     - python:
         - '3.13'
 # Large model - 8 GB download and about 20 GB of host memory for conversion
