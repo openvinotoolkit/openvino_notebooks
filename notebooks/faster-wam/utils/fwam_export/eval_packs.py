@@ -939,9 +939,9 @@ def _stage_and_run_reference(cfg, payload: dict) -> dict | None:
         "pack",
         "running torch_ref_actions.py once on these inputs (PyTorch on the CPU - the slow " "part of the bootstrap; the result is cached for the notebook)",
     )
-    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYTHONIOENCODING="utf-8")
     env.pop("VIRTUAL_ENV", None)
-    proc = subprocess.run(cmd, cwd=str(cfg.workdir), env=env, capture_output=True, text=True)
+    proc = subprocess.run(cmd, cwd=str(cfg.workdir), env=env, capture_output=True, text=True, encoding="utf-8", errors="replace")
     for line in (proc.stdout or "").splitlines()[-4:]:
         log("torch", line)
     if proc.returncode != 0:

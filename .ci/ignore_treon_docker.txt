@@ -83,3 +83,4 @@ notebooks/laya-decision-models/laya-decision-models.ipynb
 notebooks/faster-wam/faster-wam.ipynb
 notebooks/openhlm/openhlm.ipynb
 notebooks/cosmos3-edge-text-to-video/cosmos3-edge-text-to-video.ipynb
+notebooks/omnixtreme/omnixtreme.ipynb

@@ -139,6 +139,7 @@ def generate_with_streaming(
     prompt,
     reasoning_strength="low",
     show_answer=True,
+    use_reasoning_effort=False,
     **kwargs,
 ) -> str:
     """Run one request while streaming reasoning and answer into notebook widgets."""
@@ -147,14 +148,20 @@ def generate_with_streaming(
     display_streamer.status.value = f"<b>Generating with {html.escape(reasoning_strength)} reasoning:</b> " "waiting for the first token…"
     result = None
 
-    pipe.start_chat(system_message=system_message)
+    if use_reasoning_effort:
+        history = ov_genai.ChatHistory()
+        history.set_extra_context({"reasoning_effort": reasoning_strength})
+        history.append({"role": "user", "content": prompt})
+    else:
+        pipe.start_chat(system_message=system_message)
     try:
-        result = pipe.generate(prompt, streamer=display_streamer, **kwargs)
+        result = pipe.generate(history if use_reasoning_effort else prompt, streamer=display_streamer, **kwargs)
     except Exception as error:
         display_streamer.fail(error)
         raise
     finally:
-        pipe.finish_chat()
+        if not use_reasoning_effort:
+            pipe.finish_chat()
 
     final_text = result_text(result) if result is not None else None
     return display_streamer.finish(final_text)
