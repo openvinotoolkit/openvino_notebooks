@@ -5,6 +5,7 @@ import torch
 
 from copy import deepcopy
 from torchvision.transforms.functional import resize, to_pil_image
+from sam2.utils.amg import calculate_stability_score
 
 import numpy as np
 
