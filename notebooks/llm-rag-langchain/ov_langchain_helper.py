@@ -108,7 +108,7 @@ class OpenVINOLLM(LLM):
     ) -> str:
         """Call out to OpenVINO's generate request."""
         if stop is not None:
-            self.config.stop_strings = set(stop)
+            kwargs["stop_strings"] = set(stop)
         try:
             import openvino as ov
             import openvino_genai
@@ -136,7 +136,7 @@ class OpenVINOLLM(LLM):
         from threading import Thread
 
         if stop is not None:
-            self.config.stop_strings = set(stop)
+            kwargs["stop_strings"] = set(stop)
         try:
             import openvino as ov
             import openvino_genai
@@ -267,7 +267,7 @@ class ChatOpenVINO(BaseChatModel):
     ) -> Iterator[ChatGenerationChunk]:
         request = self._to_chat_prompt(messages)
 
-        for data in self.llm.stream(request, **kwargs):
+        for data in self.llm.stream(request, stop=stop, **kwargs):
             delta = data
             chunk = ChatGenerationChunk(message=AIMessageChunk(content=delta))
             if run_manager:
