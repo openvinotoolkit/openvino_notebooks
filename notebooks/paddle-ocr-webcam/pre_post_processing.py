@@ -330,7 +330,8 @@ def draw_ocr_box_txt(image, boxes, txts, scores=None, drop_score=0.5, font_path=
     img_left = image.copy()
     img_right = Image.new("RGB", (w, h), (255, 255, 255))
 
-    np.random.seed(0)
+    # Keep the existing box colors without reseeding the notebook's random stream.
+    color_rng = np.random.RandomState(0)
     draw_left = ImageDraw.Draw(img_left)
     draw_right = ImageDraw.Draw(img_right)
     for idx, (box, txt) in enumerate(zip(boxes, txts)):
@@ -338,9 +339,9 @@ def draw_ocr_box_txt(image, boxes, txts, scores=None, drop_score=0.5, font_path=
             continue
         box = [tuple(int(value) for value in point) for point in box]
         color = (
-            np.random.randint(0, 255),
-            np.random.randint(0, 255),
-            np.random.randint(0, 255),
+            color_rng.randint(0, 255),
+            color_rng.randint(0, 255),
+            color_rng.randint(0, 255),
         )
         draw_left.polygon(box, fill=color)
         draw_right.polygon(
