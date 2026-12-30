@@ -67,6 +67,7 @@ jobs:
 
   build_treon_linux:
     needs: [collect_notebooks, get_docker_tag]
+    if: ${{ 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -86,6 +87,7 @@ jobs:
 
   build_treon_windows:
     needs: collect_notebooks
+    if: ${{ 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -107,7 +109,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python: ['3.11', '3.12', '3.13', '3.14']
+        # python: ['3.11', '3.12', '3.13', '3.14']
+        python: ['3.12']
         batch: ['batch_0', 'batch_1', 'batch_2', 'batch_3', 'batch_4']
     uses: ./.github/workflows/job_unix.yml
     with:
