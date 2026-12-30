@@ -427,8 +427,8 @@ class OpenVINOEmbeddings(BaseModel, Embeddings):
 
         def run_mean_pooling(model_output: Any, attention_mask: Any) -> Any:
             token_embeddings = model_output[0]  # First element of model_output contains all token embeddings
-            input_mask_expanded = np.broadcast_to(np.expand_dims(attention_mask, axis=-1), token_embeddings.size())
-            return np.sum(token_embeddings * input_mask_expanded, 1) / np.clip(input_mask_expanded.sum(1), a_min=1e-9)
+            mask = attention_mask[..., None].astype(np.float32, copy=False)
+            return (token_embeddings * mask).sum(axis=1) / np.maximum(mask.sum(axis=1), 1)
 
         input_was_string = False
         if isinstance(sentences, str) or not hasattr(sentences, "__len__"):  # Cast an individual sentence to a list with length 1
@@ -465,7 +465,7 @@ class OpenVINOEmbeddings(BaseModel, Embeddings):
                 }
             out_features = self.ov_model(model_input)
             if mean_pooling:
-                embeddings = run_mean_pooling(out_features, features["attention_mask"])
+                embeddings = run_mean_pooling(out_features, features.attention_mask.data)
             else:
                 embeddings = out_features[0][:, 0]
             if normalize_embeddings:
