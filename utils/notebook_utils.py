@@ -634,7 +634,10 @@ class VideoPlayer:
         self.__cap.release()
 
     def __run(self):
-        prev_time = 0
+        interval = 1 / self.__output_fps
+        # half a source frame absorbs timing jitter
+        tolerance = 0.5 / self.__input_fps
+        next_due = 0
         while not self.__stop:
             t1 = time.time()
             ret, frame = self.__cap.read()
@@ -642,8 +645,10 @@ class VideoPlayer:
                 break
 
             # fulfill target fps
-            if 1 / self.__output_fps < time.time() - prev_time:
-                prev_time = time.time()
+            now = time.time()
+            if now >= next_due - tolerance:
+                # keep the schedule, but never fall more than one frame behind
+                next_due = max(next_due, now - interval) + interval
                 # replace by current frame
                 with self.__lock:
                     self.__frame = frame
