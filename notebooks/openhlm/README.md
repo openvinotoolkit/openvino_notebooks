@@ -47,7 +47,8 @@ not be used to control a robot.
 
 From a clean environment with a fast network connection, the default GPU run took about 7 minutes, including package
 installation and downloads. The default CPU smoke test took about 3 minutes with a cached IR on the tested processor,
-excluding package installation and downloads.
+excluding package installation and downloads. On a GPU-equipped system, set `SMOKE_FRAME_LIMIT = 4` before
+computing the PyTorch reference to use the same slice with the CPU device.
 
 ## Validation Results
 
