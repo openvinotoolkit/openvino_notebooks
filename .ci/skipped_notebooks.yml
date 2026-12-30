@@ -520,14 +520,12 @@
         - macos-13
         - ubuntu-22.04
         - windows-2022
-# Each OpenHLM run downloads a 7 GiB checkpoint and writes a 12 GiB FP32 IR, so it is skipped in precommit
-# pending maintainer agreement and tested manually end to end instead.
-# OpenHLM also pins numpy<2, which has no Python 3.13 wheel (Python 3.14 is in py314_incompatible.txt).
+# OpenHLM uses a single-frame smoke test for CI. Linux was validated; Windows and macOS were not.
+# OpenHLM pins numpy<2, which has no Python 3.13 wheel (Python 3.14 is in py314_incompatible.txt).
 - notebook: notebooks/openhlm/openhlm.ipynb
   skips:
     - os:
         - macos-13
-        - ubuntu-22.04
         - windows-2022
     - python:
         - '3.13'

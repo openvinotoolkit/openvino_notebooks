@@ -12,6 +12,11 @@ or other similarly-named text file.
 Third party programs and their corresponding required notices and/or license
 terms are listed below.
 
+The OpenHLM notebook includes preprocessing formulas adapted from OpenPI
+by Physical Intelligence (https://github.com/Physical-Intelligence/openpi),
+as distributed in OpenHLM (https://github.com/OpenHLM-project/OpenHLM).
+OpenPI is licensed under the Apache License, Version 2.0, reproduced below.
+
 -------------------------------------------------------------
 
 1. TensorFlow Docs (https://github.com/tensorflow/docs)

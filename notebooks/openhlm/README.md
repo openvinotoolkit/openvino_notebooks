@@ -1,8 +1,8 @@
 # OpenHLM with OpenVINO
 
-[OpenHLM](https://github.com/OpenHLM-project/OpenHLM) is a vision-language-action policy for the Unitree G1 humanoid
-robot, built on the pi0.5 architecture. A PaliGemma vision and language model reads three camera images and a text
-prompt, and a smaller Gemma action expert turns random noise into a 50-step chunk of 34-dimensional actions with ten
+[OpenHLM](https://github.com/OpenHLM-project/OpenHLM) ([paper](https://arxiv.org/abs/2606.22174)) is a vision-language-action
+policy for the Unitree G1 humanoid robot, built on the pi0.5 architecture. A PaliGemma vision and language model reads
+three camera images and a text prompt, and a smaller Gemma action expert turns random noise into a 50-step chunk of 34-dimensional actions with ten
 flow-matching denoising steps.
 
 This notebook converts the official 12-task OpenHLM checkpoint into OpenVINO IR, compares the OpenVINO outputs with
@@ -29,9 +29,10 @@ not be used to control a robot.
     sensitive weight groups in FP16 (GPU).
 
   [validation_manifest.json](validation_manifest.json) fixes 20 frames for each of the 12 tasks. The default run uses
-  one frame per task as a smoke test; `SAMPLES_PER_TASK` selects 10 or 20 frames per task. A variant passes when
-  every output is finite and, for every task, the mean absolute error against the recorded demonstration actions is
-  within +2% of PyTorch FP32 and of OpenVINO FP32 on the same device.
+  one frame per task on a GPU-equipped system and four distinct tasks on a CPU-only system. Set
+  `SMOKE_FRAME_LIMIT = None` for all 12 smoke-test frames, or set `SAMPLES_PER_TASK` to 10 or 20 for the larger slices.
+  A variant passes when every output is finite and, for every sampled task, the mean absolute error against recorded
+  demonstration actions is within +2% of PyTorch FP32 and of OpenVINO FP32 on the same device.
 
 ## System Requirements
 
@@ -42,10 +43,11 @@ not be used to control a robot.
   GPU's buffers in system memory.
 - Git, and network access to GitHub and Hugging Face.
 - Tested on Linux with an Intel Core Ultra X7 358H processor (CPU and integrated Intel Arc B390 GPU). Windows, discrete
-  GPUs and NPU were not tested.
+  GPUs, macOS and NPU were not tested.
 
 From a clean environment with a fast network connection, the default GPU run took about 7 minutes, including package
-installation and downloads.
+installation and downloads. The default CPU smoke test took about 3 minutes with a cached IR on the tested processor,
+excluding package installation and downloads.
 
 ## Validation Results
 

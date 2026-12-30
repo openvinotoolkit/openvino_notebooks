@@ -142,8 +142,14 @@ class Preprocessor:
         return (np.asarray(actions)[..., :ACTION_DIM] + 1.0) / 2.0 * (self.action_q99 - self.action_q01 + 1e-6) + self.action_q01
 
 
+def _valid_actions(actions):
+    return np.shape(actions) == (1, HORIZON, ACTION_DIM) and np.isfinite(actions).all()
+
+
 def demo_error(preprocessor, actions, demo):
-    """Mean absolute error (physical units) between a predicted chunk and the recorded demonstration chunk."""
+    """Mean absolute error in physical units, or NaN if the predicted chunk is invalid."""
+    if not _valid_actions(actions):
+        return float("nan")
     return float(np.abs(preprocessor.unnormalize(actions)[0] - demo).mean())
 
 
@@ -156,7 +162,7 @@ def accuracy_row(candidate, errors, tasks, outputs, reference_outputs, budget=ER
     PyTorch FP32 are diagnostics and do not affect the verdict.
     """
     tasks = np.asarray(tasks)
-    finite = np.array([np.isfinite(o).all() and np.shape(o) == (1, HORIZON, ACTION_DIM) for o in outputs])
+    finite = np.array([_valid_actions(o) for o in outputs], dtype=bool)
     names = ("candidate", "pytorch", "baseline")
     errors = {name: np.asarray(errors[name], float) for name in names}
     per_task = {}
@@ -164,9 +170,9 @@ def accuracy_row(candidate, errors, tasks, outputs, reference_outputs, budget=ER
         selected = finite & (tasks == task)
         mean = {name: errors[name][selected].mean() for name in names}
         per_task[task] = {"vs_pytorch": mean["candidate"] / mean["pytorch"] - 1.0, "vs_baseline": mean["candidate"] / mean["baseline"] - 1.0}
-    complete = bool(finite.all())
-    worst = {name: max(v[name] for v in per_task.values()) for name in ("vs_pytorch", "vs_baseline")}
-    overall = {name: errors[name][finite].mean() for name in names}
+    complete = bool(finite.size and finite.all())
+    worst = {name: max((v[name] for v in per_task.values()), default=float("nan")) for name in ("vs_pytorch", "vs_baseline")}
+    overall = {name: errors[name][finite].mean() if per_task else np.float64("nan") for name in names}
     difference = np.array([np.abs(np.asarray(o) - np.asarray(r)).max() for o, r, ok in zip(outputs, reference_outputs, finite, strict=True) if ok])
     return {
         "candidate": candidate,
@@ -177,8 +183,8 @@ def accuracy_row(candidate, errors, tasks, outputs, reference_outputs, budget=ER
         "delta baseline %": float((overall["candidate"] / overall["baseline"] - 1.0) * 100),
         "worst task delta PyTorch %": float(worst["vs_pytorch"] * 100),
         "worst task delta baseline %": float(worst["vs_baseline"] * 100),
-        "median max diff": float(np.median(difference)),
-        "worst max diff": float(difference.max()),
+        "median max diff": float(np.median(difference)) if difference.size else float("nan"),
+        "worst max diff": float(difference.max()) if difference.size else float("nan"),
         "complete": complete,
         "local_slice_pass": bool(complete and worst["vs_pytorch"] <= budget + 1e-12 and worst["vs_baseline"] <= budget + 1e-12),
     }
