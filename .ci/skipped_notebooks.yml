@@ -520,6 +520,15 @@
         - macos-13
         - ubuntu-22.04
         - windows-2022
+# OpenHLM uses a single-frame smoke test for CI. Linux was validated; Windows and macOS were not.
+# OpenHLM pins numpy<2, which has no Python 3.13 wheel (Python 3.14 is in py314_incompatible.txt).
+- notebook: notebooks/openhlm/openhlm.ipynb
+  skips:
+    - os:
+        - macos-13
+        - windows-2022
+    - python:
+        - '3.13'
 # Large model - 8 GB download and about 20 GB of host memory for conversion
 - notebook: notebooks/cosmos3-edge-text-to-video/cosmos3-edge-text-to-video.ipynb
   skips:
