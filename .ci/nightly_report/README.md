@@ -27,9 +27,11 @@ treon_nightly.yml
 * `pull_request` runs of the workflow test all notebooks, like the scheduled nightly, but do not upload `notebooks-status-map.json`;
   their reports have `run.event == "pull_request"`.
 
-The nightly matrix tests Python 3.11–3.14 on Linux and Windows CPU, and Python 3.11 on iGPU and dGPU.
-With five batches this produces 50 test jobs across 10 configurations. Python 3.14 adds two CPU configurations;
-their results use distinct config IDs and older nights have no history for them.
+The nightly matrix tests Python 3.11–3.14 on Linux, Windows, and macOS CPU, and Python 3.11 on iGPU and dGPU.
+With five batches this produces 70 test jobs across 14 configurations. macOS uses the GitHub-hosted
+`macos-15-xlarge` Apple Silicon runner without a container, shared caches, or fixture predownloads. Its results
+appear under `cpu-macos-15-py<python>` in the nightly dashboard data, not in the selector's `notebooks-status-map.json`.
+The precommit workflow also runs macOS for selected notebooks, but those jobs are advisory and do not feed its required status.
 
 The files are described by JSON Schemas in [`schema/`](./schema): `nightly-report.schema.json` (the dashboard contract),
 `fragment.schema.json` and `plan.schema.json` (internal).

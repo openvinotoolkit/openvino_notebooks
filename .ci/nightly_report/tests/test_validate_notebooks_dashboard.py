@@ -331,10 +331,12 @@ def test_prepare_test_plan_without_test_list(tmp_path, skip_files):
     [
         ("treon_nightly.yml", "build_treon_linux", "ubuntu-22.04", "cpu"),
         ("treon_nightly.yml", "build_treon_windows", "windows-2022", "cpu"),
+        ("treon_nightly.yml", "build_treon_macos", "macos-15", "cpu"),
         ("treon_nightly.yml", "build_treon_igpu", "ubuntu-22.04", "igpu"),
         ("treon_nightly.yml", "build_treon_dgpu", "ubuntu-22.04", "dgpu"),
         ("treon_precommit.yml", "build_treon_linux", "ubuntu-22.04", "cpu"),
         ("treon_precommit.yml", "build_treon_windows", "windows-2022", "cpu"),
+        ("treon_precommit.yml", "build_treon_macos", "macos-15", "cpu"),
     ],
 )
 @pytest.mark.parametrize("python_version, expected_skip", [("3.11", False), ("3.12", False), ("3.13", False), ("3.14", True)])

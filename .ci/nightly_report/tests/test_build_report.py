@@ -769,6 +769,36 @@ def test_stale_fragment_from_previous_attempt_is_ignored(inputs: dict):
     assert any("not from the latest job 402" in warning for warning in report["generator"]["warnings"])
 
 
+def test_macos_job_failed_before_uploading_fragment(inputs: dict):
+    workflow_path = inputs["repo"] / ".github/workflows/nightly.yml"
+    workflow = yaml.safe_load(WORKFLOW)
+    workflow["jobs"]["build_treon_macos"] = {
+        "uses": "./.github/workflows/job_unix.yml",
+        "strategy": {"matrix": {"python": ["3.12"], "batch": ["batch_1"]}},
+        "with": {"runner": '["macos-15-xlarge"]'},
+    }
+    workflow_path.write_text(yaml.safe_dump(workflow, sort_keys=False), encoding="utf-8")
+    jobs = json.loads(inputs["jobs"].read_text(encoding="utf-8"))["jobs"]
+    jobs.append(
+        api_job(
+            403,
+            "build_treon_macos (3.12, batch_1) / build_treon",
+            "failure",
+            [("Setup Python 3.12", "failure"), ("Analysing with treon", "skipped")],
+        )
+    )
+    assert build_report.main(mocked_api_args(inputs, jobs)) == 0
+    report = load_report(inputs)
+    rows = by_key(report)
+    config_id = "cpu-macos-15-py3.12"
+    assert (rows[(config_id, "c/c.ipynb")]["status"], rows[(config_id, "c/c.ipynb")]["not_run_reason"]) == (
+        "not_run",
+        "job_failed_before_tests:Setup Python 3.12",
+    )
+    job = next(job for job in report["jobs"] if job["id"] == 403)
+    assert job["config_id"] == config_id and job["fragment_present"] is False
+
+
 def test_github_api_errors_only_warn(monkeypatch):
     warnings = Warnings()
     api = github_api.GitHubApi("https://api.example.com", "owner/repo", "token", warnings)
@@ -802,6 +832,7 @@ def test_workflow_matrices_of_the_nightly_workflow():
     expected = {
         "build_treon_linux": ("ubuntu-22.04", "cpu", "aks-linux-8-cores-32gb"),
         "build_treon_windows": ("windows-2022", "cpu", "aks-win-16-cores-32gb-full"),
+        "build_treon_macos": ("macos-15", "cpu", "macos-15-xlarge"),
         "build_treon_igpu": ("ubuntu-22.04", "igpu", "self-hosted, igpu, Linux"),
         "build_treon_dgpu": ("ubuntu-22.04", "dgpu", "self-hosted, dgpu"),
     }
@@ -813,7 +844,7 @@ def test_workflow_matrices_of_the_nightly_workflow():
             assert re.fullmatch(r"\d+\.\d+", combination["python"]) and re.fullmatch(r"batch_\d+", combination["batch"])
         versions = {"3.11", "3.12", "3.13", "3.14"} if device == "cpu" else {"3.11"}
         assert {(item["python"], item["batch"]) for item in matrices[job_key]} == {(version, f"batch_{batch}") for version in versions for batch in range(5)}
-    assert sum(len(matrices[job_key]) for job_key in expected) == 50
+    assert sum(len(matrices[job_key]) for job_key in expected) == 70
     # Every test job uploads a dashboard fragment and the report job waits for all of them
     workflow = yaml.safe_load((repo_root / ".github/workflows/treon_nightly.yml").read_text(encoding="utf-8"))
     assert all(workflow["jobs"][job_key]["with"].get("dashboard_data") is True for job_key in expected)
@@ -837,8 +868,9 @@ def test_precommit_and_install_matrices_cover_python_314():
     workflow_dir = repo_root / ".github/workflows"
     precommit = yaml.safe_load((workflow_dir / "treon_precommit.yml").read_text(encoding="utf-8"))["jobs"]
     versions = ["3.11", "3.12", "3.13", "3.14"]
-    for job in ("build_treon_linux", "build_treon_windows"):
+    for job in ("build_treon_linux", "build_treon_windows", "build_treon_macos"):
         assert precommit[job]["strategy"]["matrix"]["python"] == versions
+    assert "build_treon_macos" not in precommit["Overall_Status"]["needs"]
     install = yaml.safe_load((workflow_dir / "install_requirements.yml").read_text(encoding="utf-8"))["jobs"]["build_install_requirements"]["strategy"][
         "matrix"
     ]

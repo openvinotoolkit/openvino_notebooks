@@ -16,9 +16,10 @@ on:
         required: true
         type: string
       container:
-        required: true
+        description: 'Linux container image; leave empty for native runners'
+        required: false
         type: string
-        default: null
+        default: ''
       options:
         description: 'Docker options to use for the container, e.g. GPU device passthrough'
         required: false
@@ -56,45 +57,48 @@ on:
 permissions:
   contents: read
 
-env:
-  PIP_CACHE_PATH: /mount/caches/pip
-  MOUNT_CACHE: /mount/testdata0/ov_notebooks
-  # Allow NLTK to download data through the configured proxy (SSRF opt-in).
-  NLTK_ALLOW_PROXIED_URLOPEN: "1"
-  NODE_EXTRA_CA_CERTS: /usr/local/share/ca-certificates/IntelProxyRootCA-Base64.crt
-
-
 jobs:
   build_treon:
     runs-on: ${{ inputs['runner-group'] != '' && fromJSON(format('{{"group":"{0}","labels":{1}}}', inputs['runner-group'], inputs.runner)) || fromJSON(inputs.runner) }}
     defaults:
       run:
         shell: bash
-    container:
-      image: ${{ inputs.container }}
-      options: ${{ inputs.options }}
-      volumes:
-        - /mount:/mount
-        # Proxy root CA needed so git can clone over HTTPS on self-hosted GPU runners
-        - /usr/local/share/ca-certificates:/usr/local/share/ca-certificates:ro
+    # An empty container value keeps hosted macOS jobs native.
+    container: >-
+      ${{ inputs.container != '' && fromJSON(format(
+        '{{"image":{0},"options":{1},"volumes":["/mount:/mount","/usr/local/share/ca-certificates:/usr/local/share/ca-certificates:ro"]}}',
+        toJSON(inputs.container), toJSON(inputs.options))) || '' }}
     steps:
+      - name: Set Linux cache and proxy environment
+        if: runner.os == 'Linux'
+        run: |
+          {
+            echo 'PIP_CACHE_PATH=/mount/caches/pip'
+            echo 'MOUNT_CACHE=/mount/testdata0/ov_notebooks'
+            echo 'NLTK_ALLOW_PROXIED_URLOPEN=1'
+            echo 'NODE_EXTRA_CA_CERTS=/usr/local/share/ca-certificates/IntelProxyRootCA-Base64.crt'
+          } >> "$GITHUB_ENV"
+
       - name: Set env variables
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          RUNNER_LABELS: ${{ inputs.runner }}
+          PYTHON_VERSION: ${{ inputs.python }}
         with:
           script: |
-            const runner = `${{ inputs.runner }}`.toLowerCase();
-            const osName = runner.includes('mac') ? 'macos-13' : 'ubuntu-22.04';
+            const runner = process.env.RUNNER_LABELS.toLowerCase();
+            const osName = process.env.RUNNER_OS === 'macOS' ? 'macos-15' : 'ubuntu-22.04';
             let deviceTag = 'cpu';
             let testDevice = 'cpu';
             if (runner.includes('igpu')) { deviceTag = 'igpu'; testDevice = 'gpu'; }
             else if (runner.includes('dgpu')) { deviceTag = 'dgpu'; testDevice = 'gpu'; }
             else if (runner.includes('gpu')) { deviceTag = 'gpu'; testDevice = 'gpu'; }
-            const testReportDir = `${deviceTag}-${osName}-${{ inputs.python }}`;
+            const testReportDir = `${deviceTag}-${osName}-${process.env.PYTHON_VERSION}`;
             core.exportVariable('OS_NAME', osName);
             core.exportVariable('DEVICE_TAG', deviceTag);
             core.exportVariable('TEST_DEVICE', testDevice);
             core.exportVariable('TEST_REPORT_DIR', testReportDir);
-            core.exportVariable('GIT_CLONE_PROTECTION_ACTIVE', 'false');
+            if (process.env.RUNNER_OS === 'Linux') core.exportVariable('GIT_CLONE_PROTECTION_ACTIVE', 'false');
 
       # Add the proxy root CA (mounted at
       # /usr/local/share/ca-certificates) to it before cloning over HTTPS,
@@ -162,15 +166,10 @@ jobs:
 
       - name: Write test list from input
         if: ${{ inputs.test_list != '' }}
-        shell: bash
+        env:
+          TEST_LIST: ${{ inputs.test_list }}
         run: |
-          cat << 'EOF' > test_notebooks.txt
-          ${{ inputs.test_list }}
-          EOF
-          # Remove leading whitespace added by heredoc indentation
-          sed -i 's/^[[:space:]]*//' test_notebooks.txt
-          # Remove empty lines
-          sed -i '/^$/d' test_notebooks.txt
+          printf '%s\n' "$TEST_LIST" | sed -e 's/^[[:space:]]*//' -e '/^$/d' > test_notebooks.txt
           echo "Notebooks to test ($(wc -l < test_notebooks.txt) total):"
           cat test_notebooks.txt
       
@@ -195,6 +194,15 @@ jobs:
             chmod +x ./install_openvino_dependencies.sh
             ./install_openvino_dependencies.sh -c=core -c=dev -c=gpu -y
           fi
+
+      - name: Install required packages (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          for formula in ffmpeg libsndfile espeak-ng; do
+            if ! brew list --formula "$formula" >/dev/null 2>&1; then
+              brew install "$formula"
+            fi
+          done
 
       # Image's compute-runtime 24.05 can't see Arc B-series; 25.13 is the last release built for Ubuntu 22.04
       - name: Install GPU driver
@@ -259,7 +267,15 @@ jobs:
           version: ${{ inputs.python }}
           pip-cache-path: ${{ env.PIP_CACHE_PATH }}
           set-pip-install-path: 'true'
-          self-hosted-runner: 'true'
+          self-hosted-runner: ${{ runner.os == 'Linux' }}
+
+      - name: Verify native Python on macOS
+        if: runner.os == 'macOS'
+        env:
+          PYTHON_VERSION: ${{ inputs.python }}
+        run: |
+          sw_vers
+          python3 -c 'import os, platform, sys; print(platform.machine(), sys.version); assert platform.machine() == "arm64" and f"{sys.version_info.major}.{sys.version_info.minor}" == os.environ["PYTHON_VERSION"]'
 
       # actions/setup-python provides a shared-library CPython whose libpython
       # only lives in the interpreter's LIBDIR. Cloned venvs (validate_notebooks.py
@@ -274,18 +290,19 @@ jobs:
           echo "LD_LIBRARY_PATH=${PYTHON_LIBDIR}${LD_LIBRARY_PATH:+:${LD_LIBRARY_PATH}}" >> "$GITHUB_ENV"
 
       - name: Create and check cache directory
+        if: runner.os == 'Linux'
         run: |
           mkdir -m 777 -p ${{ env.MOUNT_CACHE }}
           ls -la ${{ env.MOUNT_CACHE }}
 
       - name: Set cache environment variables
-        if: ${{ env.TEST_DEVICE != 'gpu' }}
+        if: ${{ runner.os == 'Linux' && env.TEST_DEVICE != 'gpu' }}
         run: |
           python${{ inputs.python }} -c 'import os;print("CACHE_DIR={0}".format(os.path.expanduser(os.path.join("${{ env.MOUNT_CACHE }}", "PaddleGAN"))))' | sed -e 's/\\/\//g' >> $GITHUB_ENV
           echo HUB_HOME=${{ env.MOUNT_CACHE }}/.paddlehub >> $GITHUB_ENV
 
       - name: Prepare CT files for ct-segmentation-quantize
-        if: ${{ env.TEST_DEVICE != 'gpu' }}
+        if: ${{ runner.os == 'Linux' && env.TEST_DEVICE != 'gpu' }}
         run: |
           if [[ ! -f ${{ env.MOUNT_CACHE }}/case_00030.zip ]]; then
             curl -o ${{ env.MOUNT_CACHE }}/case_00030.zip https://storage.openvinotoolkit.org/data/test_data/openvino_notebooks/kits19/case_00030.zip
@@ -298,7 +315,7 @@ jobs:
           mv case_00001 notebooks/ct-segmentation-quantize/kits19/kits19_frames
 
       - name: Prepare models for meter-reader
-        if: ${{ env.TEST_DEVICE != 'gpu' }}
+        if: ${{ runner.os == 'Linux' && env.TEST_DEVICE != 'gpu' }}
         run: |
           if [[ ! -f "${{ env.MOUNT_CACHE }}/meter_det_model.tar.gz" ]]; then
             curl -o ${{ env.MOUNT_CACHE }}/meter_det_model.tar.gz 'https://storage.openvinotoolkit.org/repositories/openvino_notebooks/models/meter-reader/meter_det_model.tar.gz'
@@ -326,8 +343,7 @@ jobs:
       - name: Test Jupyterlab
         run: .venv/bin/python3 -m jupyter lab notebooks --help
 
-      - name: Analysing with treon (Linux)
-        if: runner.os == 'Linux'
+      - name: Analysing with treon
         shell: bash
         env:
           DASHBOARD_DATA: ${{ inputs.dashboard_data }}
@@ -366,37 +382,6 @@ jobs:
             --device ${{ env.TEST_DEVICE }} \
             ${{ (inputs.test_only_changed || inputs.test_list != '') && '--test_list test_notebooks.txt' || '' }} \
             $IGNORE_ARGS \
-            --report_dir test_report/${{ env.TEST_REPORT_DIR }}${{ inputs.batch != '' && '/' || '' }}${{ inputs.batch }} \
-            --collect_reports \
-            ${{ inputs.log_cell_on_failure && '--log_cell_on_failure' || '' }} \
-            --timeout ${{ inputs.dashboard_data && 3600 || 1200 }} \
-            "${DASHBOARD_ARGS[@]}"
-      
-      - name: Analysing with treon (MacOS)
-        if: runner.os == 'MacOS'
-        shell: bash
-        env:
-          DASHBOARD_DATA: ${{ inputs.dashboard_data }}
-          DASHBOARD_JOB_ID: ${{ job.check_run_id }}
-          DASHBOARD_BATCH: ${{ inputs.batch }}
-          DASHBOARD_RUNNER_NAME: ${{ runner.name }}
-          DASHBOARD_RUNNER_LABEL: ${{ inputs.runner }}
-          DASHBOARD_DEVICE_TAG: ${{ env.DEVICE_TAG }}
-        run: |
-          DASHBOARD_ARGS=()
-          if [[ "$DASHBOARD_DATA" == "true" ]]; then
-            DASHBOARD_ARGS+=(--dashboard_dir dashboard_fragment --run_id "$GITHUB_RUN_ID" --run_attempt "$GITHUB_RUN_ATTEMPT")
-            for pair in "--job_id=$DASHBOARD_JOB_ID" "--batch=$DASHBOARD_BATCH" "--runner_name=$DASHBOARD_RUNNER_NAME" "--runner_label=$DASHBOARD_RUNNER_LABEL" \
-                        "--device_tag=$DASHBOARD_DEVICE_TAG"; do
-              if [[ -n "${pair#*=}" ]]; then DASHBOARD_ARGS+=("$pair"); fi
-            done
-          fi
-
-          python${{ inputs.python }} .ci/validate_notebooks.py \
-            --os ${{ env.OS_NAME }} \
-            --python ${{ inputs.python }} \
-            --device ${{ env.TEST_DEVICE }} \
-            ${{ (inputs.test_only_changed || inputs.test_list != '') && '--test_list test_notebooks.txt' || '' }} \
             --report_dir test_report/${{ env.TEST_REPORT_DIR }}${{ inputs.batch != '' && '/' || '' }}${{ inputs.batch }} \
             --collect_reports \
             ${{ inputs.log_cell_on_failure && '--log_cell_on_failure' || '' }} \

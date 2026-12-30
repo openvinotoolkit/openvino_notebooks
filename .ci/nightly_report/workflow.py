@@ -60,6 +60,8 @@ def runner_label_to_os_device(runner_label: str, uses: str = "") -> tuple[str, s
     device = next((tag for tag in GPU_DEVICE_TAGS if tag in lowered), "cpu")
     if uses.endswith(WINDOWS_REUSABLE_WORKFLOW) or (not uses.endswith(UNIX_REUSABLE_WORKFLOW) and "win" in lowered):
         os_name = "windows-2022"
+    elif "macos-15" in lowered:
+        os_name = "macos-15"
     elif "mac" in lowered:
         os_name = "macos-13"
     else:
