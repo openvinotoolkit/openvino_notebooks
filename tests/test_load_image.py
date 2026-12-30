@@ -24,9 +24,10 @@ def test_load_image_raises_on_http_error(tmp_path, monkeypatch):
     assert not (tmp_path / "img.png").exists()
 
 
-def test_load_image_raises_if_content_is_not_an_image(tmp_path, monkeypatch):
+@pytest.mark.parametrize("content", [b"<html>not an image</html>", b""], ids=["html", "empty"])
+def test_load_image_raises_if_content_is_not_an_image(tmp_path, monkeypatch, content):
     monkeypatch.chdir(tmp_path)
-    with patch("requests.get", return_value=make_response(200, b"<html>not an image</html>")):
+    with patch("requests.get", return_value=make_response(200, content)):
         with pytest.raises(ValueError, match="decode"):
             load_image("img.png", "https://example.com/page.html")
     assert not (tmp_path / "img.png").exists()
