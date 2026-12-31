@@ -58,7 +58,9 @@ def validate_args(args: argparse.Namespace) -> None:
 
 def prepare_out_dir(path: str) -> Path:
     out = Path(path).resolve()
-    if out in (Path("/"), Path.home().resolve(), Path.cwd().resolve()) or len(out.parts) < 3:
+    # On macOS /tmp resolves to /private/tmp, which passes the path depth check.
+    tmp_root = Path("/tmp").resolve()  # nosec B108 - used only to reject this directory
+    if out in (Path("/"), tmp_root, Path.home().resolve(), Path.cwd().resolve()) or len(out.parts) < 3:
         raise SystemExit(f"refusing to use {out} as the digest directory")
     if out.exists():
         shutil.rmtree(out)
