@@ -44,9 +44,9 @@ def optimum_cli(model_id, output_dir, show_command=True, additional_args: dict[s
         display(Markdown("**Export command:**"))
         display(Markdown(f"`{' '.join(export_command)}`"))
 
-    transofrmers_loglevel = None
+    transformers_loglevel = None
     if debug_logs:
-        transofrmers_loglevel = os.environ.pop("TRANSFORMERS_VERBOSITY", None)
+        transformers_loglevel = os.environ.pop("TRANSFORMERS_VERBOSITY", None)
         os.environ["TRANSFORMERS_VERBOSITY"] = "debug"
 
     try:
@@ -61,9 +61,10 @@ def optimum_cli(model_id, output_dir, show_command=True, additional_args: dict[s
         if exc.stderr:
             logger.error(f"STDERR:\n{exc.stderr.decode(errors='replace')}")
 
-        if transofrmers_loglevel is not None:
-            os.environ["TRANSFORMERS_VERBOSITY"] = transofrmers_loglevel
         raise exc
     finally:
-        if transofrmers_loglevel is not None:
-            os.environ["TRANSFORMERS_VERBOSITY"] = transofrmers_loglevel
+        if debug_logs:
+            if transformers_loglevel is not None:
+                os.environ["TRANSFORMERS_VERBOSITY"] = transformers_loglevel
+            else:
+                os.environ.pop("TRANSFORMERS_VERBOSITY", None)
