@@ -2,13 +2,13 @@ import logging
 import subprocess  # nosec - disable B404:import-subprocess check
 import sys
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import platform
 
 
 def clone_repo(repo_url: str, revision: str = None, add_to_sys_path: bool = True) -> Path:
     """Clone a repository if needed and check out the requested revision, including in an existing checkout."""
-    repo_path = Path(repo_url.split("/")[-1].replace(".git", ""))
+    repo_path = Path(PureWindowsPath(repo_url).name.replace(".git", ""))
 
     if not repo_path.exists():
         try:

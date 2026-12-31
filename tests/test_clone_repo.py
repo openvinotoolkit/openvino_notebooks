@@ -39,3 +39,14 @@ def test_clone_repo_checks_out_revision(tmp_path, monkeypatch):
     assert str(repo_path) == "some-repo"
     assert run.call_args_list[0][0][0] == ["git", "clone", REPO_URL]
     assert run.call_args_list[1][0][0] == ["git", "checkout", "abc123"]
+
+
+@pytest.mark.parametrize("repo_url", ["C:\\source\\sample-repo", "C:\\source\\sample-repo\\"])
+def test_clone_repo_clones_windows_local_path(tmp_path, monkeypatch, repo_url):
+    monkeypatch.chdir(tmp_path)
+    with patch("subprocess.run") as run:
+        repo_path = clone_repo(repo_url, revision="abc123", add_to_sys_path=False)
+    assert str(repo_path) == "sample-repo"
+    assert run.call_args_list[0][0][0] == ["git", "clone", repo_url]
+    assert run.call_args_list[1][0][0] == ["git", "checkout", "abc123"]
+    assert run.call_args_list[1][1]["cwd"] == "sample-repo"
