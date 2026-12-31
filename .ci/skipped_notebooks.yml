@@ -83,11 +83,13 @@
     - os:
         - ubuntu-22.04
         - windows-2022
+# Speculative decoding needs PagedAttention, which OpenVINO GenAI does not support on macOS (CVS-182424).
 - notebook: notebooks/speculative-sampling/speculative-sampling.ipynb
   skips:
     - os:
         - ubuntu-22.04
         - windows-2022
+        - macos-15
 - notebook: notebooks/llm-question-answering/llm-question-answering.ipynb
   skips:
     - os:
@@ -423,3 +425,12 @@
         - cpu
         - gpu
         - npu
+# Ultralytics refuses OpenVINO export on macOS >= 15.4 until openvinotoolkit/openvino#30023 is fixed.
+- notebook: notebooks/yolov11-optimization/yolov11-instance-segmentation.ipynb
+  skips:
+    - os:
+        - macos-15
+- notebook: notebooks/yolov11-optimization/yolov11-keypoint-detection.ipynb
+  skips:
+    - os:
+        - macos-15

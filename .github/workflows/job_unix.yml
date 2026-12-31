@@ -129,6 +129,26 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Hosted macOS runners start with ~42 GiB free, which large models exhaust
+      - name: Free disk space (macOS)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        run: |
+          df -h /
+          active_xcode=$(cd "$(xcode-select -p)/../.." && pwd -P)
+          echo "Keeping active Xcode: ${active_xcode}"
+          for app in /Applications/Xcode*.app; do
+            [[ -e "$app" ]] || continue
+            if [[ "$(cd "$app" && pwd -P)" != "$active_xcode" ]]; then
+              sudo rm -rf "$app" &
+            fi
+          done
+          xcrun simctl delete all || true
+          xcrun simctl runtime delete all || true
+          sudo rm -rf "$HOME/Library/Android/sdk" "$HOME/Library/Developer/CoreSimulator" &
+          wait
+          df -h /
+
       - name: Get changed files
         if: ${{ inputs.test_only_changed }}
         id: changed-files
@@ -385,6 +405,7 @@ jobs:
             --report_dir test_report/${{ env.TEST_REPORT_DIR }}${{ inputs.batch != '' && '/' || '' }}${{ inputs.batch }} \
             --collect_reports \
             ${{ inputs.log_cell_on_failure && '--log_cell_on_failure' || '' }} \
+            ${{ runner.os == 'macOS' && '--min_free_disk_gb 20' || '' }} \
             --timeout ${{ inputs.dashboard_data && 3600 || 1200 }} \
             "${DASHBOARD_ARGS[@]}"
 
