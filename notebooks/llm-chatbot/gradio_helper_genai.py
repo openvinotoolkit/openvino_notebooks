@@ -1,7 +1,7 @@
 import openvino as ov
 import openvino_genai as ov_genai
 from uuid import uuid4
-from threading import Event, Thread
+from threading import Thread
 from genai_helper import ChunkStreamer
 import re
 
@@ -149,16 +149,19 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
         history.append({"role": "assistant", "content": ""})
         new_prompt = message
 
-        stream_complete = Event()
+        generation_error = None
 
         def generate_and_signal_complete():
             """
             genration function for single thread
             """
-            streamer.reset()
-            pipe.generate(new_prompt, config, streamer)
-            stream_complete.set()
-            streamer.end()
+            nonlocal generation_error
+            try:
+                pipe.generate(new_prompt, config, streamer)
+                streamer.end()
+            except Exception as e:
+                generation_error = e
+                streamer.text_queue.put(None)
 
         t1 = Thread(target=generate_and_signal_complete)
         t1.start()
@@ -168,6 +171,8 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
             partial_text = text_processor(partial_text, new_text)
             history[-1]["content"] = partial_text
             yield "", history, streamer
+        if generation_error is not None:
+            raise generation_error
 
     def stop_chat(streamer):
         if streamer is not None:
