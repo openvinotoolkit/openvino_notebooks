@@ -32,6 +32,19 @@ def test_load_image_raises_if_content_is_not_an_image(tmp_path, monkeypatch):
     assert not (tmp_path / "img.png").exists()
 
 
+@pytest.mark.parametrize("content", [b"", b"not an image"], ids=["empty", "invalid"])
+def test_load_image_rejects_unreadable_local_file(tmp_path, content):
+    path = tmp_path / "broken.png"
+    path.write_bytes(content)
+
+    with patch("requests.get") as get:
+        with pytest.raises(ValueError, match=r"decode.*broken\.png"):
+            load_image(str(path), "https://example.com/image.png")
+        get.assert_not_called()
+
+    assert path.read_bytes() == content
+
+
 def test_load_image_requires_url_when_file_is_missing(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     with pytest.raises(ValueError, match="url"):

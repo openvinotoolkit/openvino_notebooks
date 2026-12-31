@@ -294,6 +294,8 @@ def load_image(name: str, url: str = None):
             raise OSError(f"Could not save image to {name}.")
     else:
         image = cv2.imread(name)
+        if image is None:
+            raise ValueError(f"Could not decode an image from {name}.")
 
     return image
 
