@@ -254,7 +254,7 @@ jobs:
           EOF
 
       - name: Setup Python ${{ inputs.python }}
-        uses: openvinotoolkit/openvino/.github/actions/setup_python@1c04ce3ea0fca5dbb8fc04521f589e9dde39ac27
+        uses: openvinotoolkit/openvino/.github/actions/setup_python@0f4db9bdfc4d5140c3c9eec879f6c65c2e91762c
         with:
           version: ${{ inputs.python }}
           pip-cache-path: ${{ env.PIP_CACHE_PATH }}
