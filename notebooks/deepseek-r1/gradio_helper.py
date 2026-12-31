@@ -59,6 +59,8 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
     start_message = get_system_prompt(model_language, model_configuration.get("start_message"))
     if "genai_chat_template" in model_configuration:
         pipe.get_tokenizer().set_chat_template(model_configuration["genai_chat_template"])
+    # Finished turns with the original model answers, the Gradio history contains formatted text
+    messages = []
 
     def get_uuid():
         """
@@ -118,10 +120,10 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
             config.max_new_tokens = max_tokens
         history = history or []
         if not history:
-            pipe.start_chat(system_message=start_message)
+            messages[:] = [{"role": "system", "content": start_message}] if start_message else []
 
         history.append([message, ""])
-        new_prompt = message
+        user_message = {"role": "user", "content": message}
 
         stream_complete = Event()
 
@@ -130,7 +132,10 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
             genration function for single thread
             """
             streamer.reset()
-            pipe.generate(new_prompt, config, streamer)
+            result = pipe.generate(ov_genai.ChatHistory([*messages, user_message]), config, streamer)
+            # Do not remember a turn that was stopped by the user, it has no finish reason
+            if result.finish_reasons[0] != ov_genai.GenerationFinishReason.NONE:
+                messages.extend([user_message, {"role": "assistant", "content": result.texts[0]}])
             stream_complete.set()
             streamer.end()
 
@@ -142,6 +147,8 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
             partial_text = text_processor(partial_text, new_text)
             history[-1][1] = partial_text
             yield "", history, streamer
+        # The answer must be in messages before the next question
+        t1.join()
 
     def stop_chat(streamer):
         if streamer is not None:
@@ -151,7 +158,6 @@ def make_demo(pipe, model_configuration, model_id, model_language, disable_advan
     def stop_chat_and_clear_history(streamer):
         if streamer is not None:
             streamer.end()
-        pipe.finish_chat()
         streamer.reset()
         return None, None
 
