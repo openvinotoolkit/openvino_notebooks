@@ -331,10 +331,12 @@ def test_prepare_test_plan_without_test_list(tmp_path, skip_files):
     [
         ("treon_nightly.yml", "build_treon_linux", "ubuntu-22.04", "cpu"),
         ("treon_nightly.yml", "build_treon_windows", "windows-2022", "cpu"),
+        ("treon_nightly.yml", "build_treon_macos", "macos-15", "cpu"),
         ("treon_nightly.yml", "build_treon_igpu", "ubuntu-22.04", "igpu"),
         ("treon_nightly.yml", "build_treon_dgpu", "ubuntu-22.04", "dgpu"),
         ("treon_precommit.yml", "build_treon_linux", "ubuntu-22.04", "cpu"),
         ("treon_precommit.yml", "build_treon_windows", "windows-2022", "cpu"),
+        ("treon_precommit.yml", "build_treon_macos", "macos-15", "cpu"),
     ],
 )
 @pytest.mark.parametrize("python_version, expected_skip", [("3.11", False), ("3.12", False), ("3.13", False), ("3.14", True)])
@@ -779,3 +781,50 @@ def test_main_end_to_end_with_treon(tmp_path, monkeypatch, restore_environ):
         assert result["peak_rss_bytes"] and result["peak_rss_bytes"] > 0
         assert result["env_id"] and (dashboard_dir / "envs" / f"{result['env_id']}.txt").is_file()
         assert result["openvino_before"] == result["packages"].get("openvino") and result["duration_s"] > 0
+
+
+@pytest.mark.parametrize("remove_files", [True, False])
+def test_ensure_free_disk_space_cleans_and_waits_only_when_low(tmp_path, monkeypatch, remove_files):
+    gib = 2**30
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    hf_cache, torch_cache, venv = tmp_path / "home" / ".cache" / "huggingface", tmp_path / "home" / ".cache" / "torch", tmp_path / ".venv" / "sibling"
+    for path in (hf_cache, torch_cache, venv):
+        path.mkdir(parents=True)
+    monkeypatch.setattr(validate_notebooks.time, "sleep", lambda _: None)
+
+    monkeypatch.setattr(validate_notebooks, "get_free_disk_space", lambda _: 50 * gib)
+    assert validate_notebooks.ensure_free_disk_space(tmp_path, 40 * gib, remove_files) == 50 * gib
+    assert venv.exists() and hf_cache.exists()
+
+    # Space is reclaimed with a delay after the files are removed
+    free = iter([10 * gib, 20 * gib, 45 * gib])
+    monkeypatch.setattr(validate_notebooks, "get_free_disk_space", lambda _: next(free))
+    assert validate_notebooks.ensure_free_disk_space(tmp_path, 40 * gib, remove_files) == 45 * gib
+    assert venv.parent.exists() != remove_files and hf_cache.exists() != remove_files
+    assert torch_cache.exists()
+
+
+def test_ensure_free_disk_space_stops_waiting_when_space_stalls(tmp_path, monkeypatch, capsys):
+    clock = iter(range(0, 1000, 10))
+    monkeypatch.setattr(validate_notebooks.time, "monotonic", lambda: next(clock))
+    monkeypatch.setattr(validate_notebooks.time, "sleep", lambda _: None)
+    monkeypatch.setattr(validate_notebooks, "get_free_disk_space", lambda _: 2**30)
+    assert validate_notebooks.ensure_free_disk_space(tmp_path, 40 * 2**30, remove_files=False, stall_timeout=30) == 2**30
+    assert "WARNING: Disk space after cleanup: 1.0 GiB free" in capsys.readouterr().out
+
+
+def test_ensure_free_disk_space_removes_only_files_created_by_notebook(tmp_path, monkeypatch):
+    monkeypatch.setattr(Path, "home", lambda: tmp_path / "home")
+    (tmp_path / "data").mkdir()
+    (tmp_path / "data" / "input.txt").write_text("kept")
+    (tmp_path / "helper.py").write_text("kept")
+    files_before = validate_notebooks.get_tree_state(tmp_path)
+
+    (tmp_path / "data" / "model.bin").write_text("new")
+    (tmp_path / "hub" / "models--org--model").mkdir(parents=True)
+    (tmp_path / ".venv" / "sibling").mkdir(parents=True)
+    monkeypatch.setattr(validate_notebooks, "get_free_disk_space", lambda _: 0)
+    monkeypatch.setattr(validate_notebooks.time, "sleep", lambda _: None)
+    validate_notebooks.ensure_free_disk_space(tmp_path, 2**30, files_before=files_before, wait_timeout=0)
+
+    assert sorted(p.relative_to(tmp_path).as_posix() for p in tmp_path.rglob("*")) == ["data", "data/input.txt", "helper.py"]

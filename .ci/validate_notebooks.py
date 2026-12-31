@@ -80,6 +80,14 @@ def parse_arguments():
     parser.add_argument("--early_stop", action="store_true")
     parser.add_argument("--report_dir", default="report")
     parser.add_argument("--keep_artifacts", action="store_true")
+    parser.add_argument(
+        "--min_free_disk_gb",
+        type=float,
+        default=None,
+        help="Opt-in: after each notebook, if free disk space is below this many GiB, also remove the notebook directory's shared "
+        "virtual environments, everything the notebook created in its directory (models, Hugging Face cache) and "
+        "~/.cache/huggingface, then wait for the space to be reclaimed",
+    )
     parser.add_argument("--collect_reports", action="store_true")
     parser.add_argument(
         "--log_cell_on_failure",
@@ -334,6 +342,87 @@ def get_dir_state(dir_path: Path) -> list[Path]:
     if not dir_path.exists():
         return []
     return [dir_path] + sorted(dir_path.rglob("*"))
+
+
+def get_free_disk_space(path: Path) -> int:
+    return shutil.disk_usage(path.absolute()).free
+
+
+def get_tree_state(dir_path: Path) -> set[Path]:
+    """Returns all paths below `dir_path` (recursively), skipping its notebook virtual environments directory."""
+    state = set()
+    for root, dirs, files in os.walk(dir_path):
+        root_path = Path(root)
+        if root_path == dir_path and NOTEBOOK_VENV_DIR.name in dirs:
+            dirs.remove(NOTEBOOK_VENV_DIR.name)
+        state.update(root_path / name for name in dirs + files)
+    return state
+
+
+def remove_new_files(dir_path: Path, files_before: set[Path]):
+    """Removes paths below `dir_path` missing from `files_before`, e.g. models nested in pre-existing directories."""
+    for root, dirs, files in os.walk(dir_path):
+        root_path = Path(root)
+        for name in files:
+            path = root_path / name
+            if path not in files_before:
+                path.unlink(missing_ok=True)
+        for name in list(dirs):
+            path = root_path / name
+            is_venv = root_path == dir_path and name == NOTEBOOK_VENV_DIR.name
+            if is_venv or path not in files_before:
+                dirs.remove(name)
+            if not is_venv and path not in files_before:
+                print(f"Removing {path}", flush=True)
+                if path.is_symlink():
+                    path.unlink(missing_ok=True)
+                else:
+                    shutil.rmtree(path, ignore_errors=True)
+
+
+def ensure_free_disk_space(
+    notebook_dir: Path,
+    min_free_bytes: int,
+    remove_files: bool = True,
+    files_before: Optional[set[Path]] = None,
+    wait_timeout: float = 300,
+    stall_timeout: float = 30,
+    poll_interval: float = 5,
+) -> int:
+    """Frees disk space when it drops below `min_free_bytes` and waits until it is reclaimed.
+
+    Removes the notebook directory's virtual environments, everything created in it since `files_before` (models and
+    the Hugging Face cache, which `run_test` points there) and the user-level Hugging Face cache.
+    Removed files may be released with a delay (e.g. while child processes still hold them open), which otherwise
+    leaves the next notebook with the previous notebook's footprint.
+    """
+    free = get_free_disk_space(notebook_dir)
+    if free >= min_free_bytes:
+        return free
+    gib = 2**30
+    print(f"Low disk space: {free / gib:.1f} GiB free, {min_free_bytes / gib:.1f} GiB required", flush=True)
+    if remove_files:
+        if files_before is not None:
+            remove_new_files(notebook_dir, files_before)
+        # Shared `.venv` may hold environments of sibling notebooks; they are recreated on demand
+        for path in [notebook_dir / NOTEBOOK_VENV_DIR, Path.home() / ".cache" / "huggingface"]:
+            if path.exists():
+                print(f"Removing {path}", flush=True)
+                shutil.rmtree(path, ignore_errors=True)
+    start = last_growth = time.monotonic()
+    best = free = get_free_disk_space(notebook_dir)
+    while free < min_free_bytes:
+        now = time.monotonic()
+        if now - start >= wait_timeout or now - last_growth >= stall_timeout:
+            break
+        time.sleep(poll_interval)
+        free = get_free_disk_space(notebook_dir)
+        if free > best:
+            best, last_growth = free, time.monotonic()
+    waited = time.monotonic() - start
+    level = "" if free >= min_free_bytes else "WARNING: "
+    print(f"{level}Disk space after cleanup: {free / gib:.1f} GiB free (waited {waited:.0f}s)", flush=True)
+    return free
 
 
 def get_base_openvino_version() -> str:
@@ -717,6 +806,7 @@ def run_test(
     log_file=None,
     stats=None,
     log_cell_on_failure=False,
+    min_free_disk_gb: Optional[float] = None,
 ) -> Optional[tuple[str, int, float, str, str]]:
     os.environ["HUGGINGFACE_HUB_CACHE"] = str(notebook_path.parent)
     os.environ["HF_HUB_CACHE"] = str(notebook_path.parent)
@@ -752,6 +842,7 @@ def run_test(
         named_venv_existed = get_named_notebook_venv_dir(notebook_path).exists()
         paddle_before = get_dir_state(Path.home() / ".paddleocr")
         easyocr_before = get_dir_state(Path.home() / ".EasyOCR")
+        tree_before = get_tree_state(Path(".")) if min_free_disk_gb is not None else None
 
         ov_version_before = get_pip_package_version(
             python_executable,
@@ -854,6 +945,9 @@ def run_test(
             clean_test_artifacts(files_before_test, sorted(Path(".").iterdir()))
             clean_test_artifacts(paddle_before, get_dir_state(Path.home() / ".paddleocr"))
             clean_test_artifacts(easyocr_before, get_dir_state(Path.home() / ".EasyOCR"))
+
+        if min_free_disk_gb is not None:
+            ensure_free_disk_space(Path("."), int(min_free_disk_gb * 2**30), remove_files=not keep_artifacts, files_before=tree_before)
 
         print_disk_usage("AFTER", Path("."))
         print(
@@ -1133,6 +1227,7 @@ def main():
                 log_file=log_file,
                 stats=stats,
                 log_cell_on_failure=args.log_cell_on_failure,
+                min_free_disk_gb=args.min_free_disk_gb,
             )
         except Exception as e:
             run_error = e

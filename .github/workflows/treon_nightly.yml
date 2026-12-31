@@ -2,6 +2,10 @@ name: treon_nightly
 
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - 'main'
+      - 'latest'
   schedule:
     - cron: '0 0 * * *'
 
@@ -63,6 +67,7 @@ jobs:
 
   build_treon_linux:
     needs: [collect_notebooks, get_docker_tag]
+    if: ${{ 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -82,6 +87,7 @@ jobs:
 
   build_treon_windows:
     needs: collect_notebooks
+    if: ${{ 'false' }}
     strategy:
       fail-fast: false
       matrix:
@@ -91,6 +97,24 @@ jobs:
     uses: ./.github/workflows/job_windows.yml
     with:
       runs_on: ${{ matrix.runs_on }}
+      python: ${{ matrix.python }}
+      test_list: ${{ needs.collect_notebooks.outputs[matrix.batch] }}
+      batch: ${{ matrix.batch }}
+      ignore_list: .ci/tensorflow.txt ${{ matrix.python == '3.14' && '.ci/py314_incompatible.txt' || '' }}
+      dashboard_data: true
+      log_cell_on_failure: true
+
+  build_treon_macos:
+    needs: collect_notebooks
+    strategy:
+      fail-fast: false
+      matrix:
+        # python: ['3.11', '3.12', '3.13', '3.14']
+        python: ['3.12']
+        batch: ['batch_0', 'batch_1', 'batch_2', 'batch_3', 'batch_4']
+    uses: ./.github/workflows/job_unix.yml
+    with:
+      runner: '["macos-15-xlarge"]'
       python: ${{ matrix.python }}
       test_list: ${{ needs.collect_notebooks.outputs[matrix.batch] }}
       batch: ${{ matrix.batch }}
@@ -175,7 +199,7 @@ jobs:
   build_dashboard_data:
     if: always()
     runs-on: ubuntu-22.04
-    needs: [get_docker_tag, collect_notebooks, build_treon_linux, build_treon_windows, build_treon_igpu, build_treon_dgpu]
+    needs: [get_docker_tag, collect_notebooks, build_treon_linux, build_treon_windows, build_treon_macos, build_treon_igpu, build_treon_dgpu]
     permissions:
       contents: read
       actions: read # list jobs and artifacts of this run

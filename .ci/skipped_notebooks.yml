@@ -1,7 +1,6 @@
 - notebook: notebooks/gpu-device/gpu-device.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/pytorch-post-training-quantization-nncf/pytorch-post-training-quantization-nncf.ipynb
@@ -11,140 +10,115 @@
 - notebook: notebooks/model-server/model-server.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/speech-recognition-quantization/speech-recognition-quantization-wav2vec2.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/yolov11-quantization-with-accuracy-control/yolov11-quantization-with-accuracy-control.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/clip-zero-shot-image-classification/clip-zero-shot-classification.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/blip-visual-language-processing/blip-visual-language-processing.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/controlnet-stable-diffusion/controlnet-stable-diffusion.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/stable-diffusion-v3-torch-fx/stable-diffusion-v3-torch-fx.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022
     - python:
         - '3.13'
 - notebook: notebooks/stable-diffusion-xl/stable-diffusion-xl.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/oneformer-segmentation/oneformer-segmentation.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/music-generation/music-generation.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/zeroscope-text2video/zeroscope-text2video.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/mms-massively-multilingual-speech/mms-massively-multilingual-speech.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/bark-text-to-audio/bark-text-to-audio.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/fast-segment-anything/fast-segment-anything.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/latent-consistency-models-image-generation/latent-consistency-models-image-generation.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
+# Speculative decoding needs PagedAttention, which OpenVINO GenAI does not support on macOS (CVS-182424).
 - notebook: notebooks/speculative-sampling/speculative-sampling.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
+        - macos-15
 - notebook: notebooks/llm-question-answering/llm-question-answering.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/instant-id/instant-id.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/animate-anyone/animate-anyone.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/llm-rag-langchain/llm-rag-langchain.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/stable-video-diffusion/stable-video-diffusion.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/openvino-tokenizers/openvino-tokenizers.ipynb
   skips:
-    - os:
-        - macos-13
     - device:
         - gpu
-- notebook: notebooks/grounded-segment-anything/grounded-segment-anything.ipynb
-  skips:
-    - os:
-        - macos-13
 - notebook: notebooks/text-prediction/text-prediction.ipynb
   skips:
     - os:
@@ -152,7 +126,6 @@
 - notebook: notebooks/vla-jepa/vla-jepa.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022
 # Qwen3Guard multi-head NPUW support is still open: openvinotoolkit/openvino#39353.
 - notebook: notebooks/qwen3guard-stream/qwen3guard-stream.ipynb
@@ -172,7 +145,6 @@
 - notebook: notebooks/internvla-n1-dualvln/internvla-n1-dualvln.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/hello-npu/hello-npu.ipynb
@@ -184,74 +156,52 @@
   skips:
     - device:
         - cpu
-- notebook: notebooks/llm-agent-rag-llamaindex/llm-agent-rag-llamaindex.ipynb
-  skips:
-    - os:
-      - macos-13
 - notebook: notebooks/phi-3-vision/phi-3-vision.ipynb
   skips:
       - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/qwen2-audio/qwen2-audio.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/mllama-3.2/mllama-3.2.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
-- notebook: notebooks/sam2-image-segmentation/segment-anything-2-image.ipynb
-  skips:
-    - os:
-        - macos-13
 - notebook: notebooks/sam2-video-segmentation/segment-anything-2-video.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022  # 8.2 min on Win — too slow for 6h CI limit (2026-03-31)
 - notebook: notebooks/multilora-image-generation/multilora-image-generation.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
-- notebook: notebooks/mobileclip-video-search/mobileclip-video-search.ipynb
-  skips:
-    - os:
-        - macos-13
 - notebook: notebooks/llm-agent-react-langchain/llm-agent-react-langchain.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/multimodal-rag/multimodal-rag-llamaindex.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022  # 16.0 min on Win — too slow for 6h CI limit (2026-03-30)
 - notebook: notebooks/llm-rag-langchain/llm-rag-langchain-genai.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/ltx-video/ltx-video.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/ltx2.3-audio-video/ltx2.3-audio-video.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/paddle-to-openvino/paddle-to-openvino-classification.ipynb
@@ -261,36 +211,27 @@
 - notebook: notebooks/phi-4-multimodal/phi-4-multimodal.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/llm-agent-functioncall/llm-agent-functioncall-qwen.ipynb
   skips:
     - os:
-      - macos-13
       - windows-2022  # 8.3 min on Win — too slow for 6h CI limit (2026-03-31)
 - notebook: notebooks/omniparser/omniparser.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/olmocr-pdf-vlm/olmocr-pdf-vlm.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/minicpm-o-omnimodal-chatbot/minicpm-o-omnimodal-chatbot.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
-- notebook: notebooks/minicpm-v-multimodal-chatbot/minicpm-v-multimodal-chatbot.ipynb
-  skips:
-    - os:
-        - macos-13
 - notebook: notebooks/kokoro/kokoro.ipynb
   skips:
     - os:
@@ -298,52 +239,40 @@
 - notebook: notebooks/qwen2.5-omni-chatbot/qwen2.5-omni-chatbot.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/deepseek-vl2/deepseek-vl2.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
-- notebook: notebooks/openvoice2-and-melotts/openvoice2-and-melotts.ipynb
-  skips:
-    - os:
-        - macos-13
 - notebook: notebooks/wan2.1-text-to-video/wan2.1-text-to-video.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/llm-agent-mcp/llm-agent-mcp.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/modelscope-to-openvino/modelscope-to-openvino.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/glm4.1-v-thinking/glm4.1-v-thinking.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022
 - notebook: notebooks/ace-step-music-generation/ace-step-music-generation.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/flux.1-kontext/flux.1-kontext.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/convert-to-openvino/convert-to-openvino.ipynb
@@ -363,70 +292,46 @@
     - python:
         - "3.12"
         - "3.13"
-- notebook: notebooks/text-to-image-genai/text-to-image-genai.ipynb
-  skips:
-    - os:
-        - macos-13
-- notebook: notebooks/llm-chatbot/llm-chatbot-generate-api.ipynb
-  skips:
-    - os:
-        - macos-13
-- notebook: notebooks/llm-chatbot/llm-chatbot.ipynb
-  skips:
-    - os:
-        - macos-13
-- notebook: notebooks/nuextract-structure-extraction/nuextract-structure-extraction.ipynb
-  skips:
-    - os:
-        - macos-13
 - notebook: notebooks/fireredtts2/fireredtts2.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/muse-glimmer/muse-glimmer.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/deepseek-ocr/deepseek-ocr.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/wan2.2-text-image-to-video/wan2.2-text-image-to-video.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/3D-point-pillars/pointpillars.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022
     - python:
         - "3.13"
 - notebook: notebooks/aloha-act/aloha-act.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022
     - python:
         - '3.13'
 - notebook: notebooks/sam3/sam3-segmentation.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/minicpm-o-4.5/minicpm-o-4.5.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/paddleocr_vl/paddleocr_vl.ipynb
@@ -467,48 +372,36 @@
 - notebook: notebooks/qwen3-tts/qwen3-tts.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
 # Gated model — requires HuggingFace authentication
 - notebook: notebooks/medasr-medical-asr/medasr-medical-asr.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 # Gated pyannote models — require Hugging Face authentication
 - notebook: notebooks/pyannote-audio/pyannote-audio.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/pyannote-audio/pyannote-embedding.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/minicpm-v-4.6/minicpm-v-4.6.ipynb
   skips:
     - os:
-        - macos-13
         - windows-2022
-# Experimental — requires custom optimum-intel branch + transformers>=5.13; heavy VLM model
-- notebook: notebooks/hunyuan-ocr/hunyuan-ocr.ipynb
-  skips:
-    - os:
-        - macos-13
 - notebook: notebooks/unlimited-ocr/unlimited-ocr.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 - notebook: notebooks/qwen3.8-mtp/qwen3.8-mtp.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 # FasterWAM needs the 11.1 GB LIBERO checkpoint, a 9.4 GB video IR and about 75 GB of scratch space
@@ -517,14 +410,12 @@
 - notebook: notebooks/faster-wam/faster-wam.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 # Large model - 8 GB download and about 20 GB of host memory for conversion
 - notebook: notebooks/cosmos3-edge-text-to-video/cosmos3-edge-text-to-video.ipynb
   skips:
     - os:
-        - macos-13
         - ubuntu-22.04
         - windows-2022
 # Manual terminal guide without runnable notebook cells.
@@ -534,3 +425,12 @@
         - cpu
         - gpu
         - npu
+# Ultralytics refuses OpenVINO export on macOS >= 15.4 until openvinotoolkit/openvino#30023 is fixed.
+- notebook: notebooks/yolov11-optimization/yolov11-instance-segmentation.ipynb
+  skips:
+    - os:
+        - macos-15
+- notebook: notebooks/yolov11-optimization/yolov11-keypoint-detection.ipynb
+  skips:
+    - os:
+        - macos-15

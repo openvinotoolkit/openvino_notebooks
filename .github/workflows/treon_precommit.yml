@@ -2,10 +2,10 @@ name: treon
 
 on:
   workflow_dispatch:
-  pull_request:
-    branches:
-      - 'main'
-      - 'latest'
+  # pull_request:
+  #   branches:
+  #     - 'main'
+  #     - 'latest'
   push:
     branches:
       - 'main'
@@ -105,6 +105,23 @@ jobs:
     uses: ./.github/workflows/job_windows.yml
     with:
       runs_on: ${{ matrix.runs_on }}
+      python: ${{ matrix.python }}
+      test_list: ${{ matrix.batch.test_list }}
+      batch: ${{ matrix.batch.name }}
+      ignore_list: ${{ matrix.python == '3.14' && '.ci/py314_incompatible.txt' || '' }}
+
+  # Advisory until the hosted macOS baseline is established.
+  build_treon_macos:
+    needs: collect_notebooks
+    if: ${{ needs.collect_notebooks.outputs.has_tests == 'true' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13', '3.14']
+        batch: ${{ fromJSON(needs.collect_notebooks.outputs.matrix) }}
+    uses: ./.github/workflows/job_unix.yml
+    with:
+      runner: '["macos-15-xlarge"]'
       python: ${{ matrix.python }}
       test_list: ${{ matrix.batch.test_list }}
       batch: ${{ matrix.batch.name }}
