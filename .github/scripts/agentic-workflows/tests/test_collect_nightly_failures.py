@@ -926,12 +926,17 @@ def test_parse_args_defaults_and_trimming():
         cnf.parse_args(["--repo", "a/b", "--source-repo", "evil/repo", "--out", "/tmp/nightly/digest"])  # nosec B108 - test CLI arg only
 
 
-def test_prepare_out_dir_recreates_the_directory_and_refuses_risky_paths(tmp_path):
+def test_prepare_out_dir_recreates_the_directory_and_refuses_risky_paths(tmp_path, monkeypatch):
     target = tmp_path / "digest"
     target.mkdir()
     (target / "stale.txt").write_text("old")
     assert cnf.prepare_out_dir(str(target)) == target.resolve()
     assert list(target.iterdir()) == []
+
+    def refuse_removal(path):
+        pytest.fail(f"Unexpected cleanup of {path}")
+
+    monkeypatch.setattr(cnf.shutil, "rmtree", refuse_removal)
     for risky in ("/", "/tmp", str(Path.home()), str(Path.cwd())):  # nosec B108 - testing rejection of /tmp
         with pytest.raises(SystemExit, match="refusing"):
             cnf.prepare_out_dir(risky)
