@@ -166,11 +166,33 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
 
+          function Get-InstalledPackageNames {
+            $lines = & python3 -m pip list --format=freeze 2>$null
+            if ($LASTEXITCODE -ne 0) {
+              return @()
+            }
+            $names = @()
+            foreach ($line in $lines) {
+              if ($line -match '^([A-Za-z0-9._-]+)(==| @ )') {
+                $names += $Matches[1].ToLowerInvariant()
+              }
+            }
+            return $names
+          }
+
           function Invoke-Pip {
             param([Parameter(ValueFromRemainingArguments = $true)] [string[]]$PipArgs)
             $maxAttempts = 5
+            $isInstall = $PipArgs.Count -gt 0 -and $PipArgs[0] -eq "install"
+            $baselinePackages = if ($isInstall) { Get-InstalledPackageNames } else { @() }
+
             for ($attempt = 1; $attempt -le $maxAttempts; $attempt++) {
-              $log = & python3 -m pip @PipArgs 2>&1
+              $currentArgs = $PipArgs
+              if ($isInstall -and $attempt -gt 1) {
+                $restArgs = if ($PipArgs.Count -gt 1) { $PipArgs[1..($PipArgs.Count - 1)] } else { @() }
+                $currentArgs = @("install", "--upgrade", "--upgrade-strategy", "eager") + $restArgs
+              }
+              $log = & python3 -m pip @currentArgs 2>&1
               $log | ForEach-Object { Write-Host $_ }
               # A proxy returning an unexpected Content-Type makes pip skip the
               # index page; that skip is not covered by PIP_RETRIES and can lead
@@ -181,6 +203,14 @@ jobs:
               }
               if ($attempt -lt $maxAttempts) {
                 Write-Host "pip attempt $attempt failed (exit $LASTEXITCODE, skipped index page: $skippedPage); retrying in 15s..."
+                if ($isInstall) {
+                  $currentPackages = Get-InstalledPackageNames
+                  $addedPackages = @($currentPackages | Where-Object { $_ -notin $baselinePackages })
+                  if ($addedPackages.Count -gt 0) {
+                    Write-Host "Removing packages installed during failed/incomplete attempt: $($addedPackages -join ', ')"
+                    & python3 -m pip uninstall -y @addedPackages 2>&1 | ForEach-Object { Write-Host $_ }
+                  }
+                }
                 Start-Sleep -Seconds 15
               }
             }
