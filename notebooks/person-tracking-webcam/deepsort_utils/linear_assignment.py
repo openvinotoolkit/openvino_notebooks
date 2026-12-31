@@ -57,9 +57,10 @@ def min_cost_matching(
         return [], track_indices, detection_indices  # Nothing to match.
 
     cost_matrix = distance_metric(tracks, detections, track_indices, detection_indices)
-    cost_matrix[cost_matrix > max_distance] = max_distance + 1e-5
-
-    row_indices, col_indices = linear_assignment(cost_matrix)
+    # A cost just above the threshold can still displace two valid matches
+    # when paired with a near-zero cost. Penalize gated pairs before solving.
+    gated_cost = np.where(cost_matrix > max_distance, INFTY_COST, cost_matrix)
+    row_indices, col_indices = linear_assignment(gated_cost)
 
     matches, unmatched_tracks, unmatched_detections = [], [], []
     for col, detection_idx in enumerate(detection_indices):
