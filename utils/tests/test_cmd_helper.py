@@ -85,7 +85,9 @@ def test_clone_repo_preserves_local_changes_when_checkout_fails(local_repository
 
 def test_optimum_cli_debug_logs_removes_unset_env_var(monkeypatch):
     monkeypatch.delenv("TRANSFORMERS_VERBOSITY", raising=False)
-    with patch("utils.cmd_helper.subprocess.run") as mock_run:
+    with patch("utils.cmd_helper.platform.system", return_value="Windows"), patch(
+        "utils.cmd_helper.subprocess.run"
+    ) as mock_run:
         optimum_cli("model", "out", show_command=False, debug_logs=True)
     mock_run.assert_called_once()
     assert "TRANSFORMERS_VERBOSITY" not in os.environ
@@ -93,7 +95,9 @@ def test_optimum_cli_debug_logs_removes_unset_env_var(monkeypatch):
 
 def test_optimum_cli_debug_logs_restores_existing_env_var(monkeypatch):
     monkeypatch.setenv("TRANSFORMERS_VERBOSITY", "error")
-    with patch("utils.cmd_helper.subprocess.run") as mock_run:
+    with patch("utils.cmd_helper.platform.system", return_value="Windows"), patch(
+        "utils.cmd_helper.subprocess.run"
+    ) as mock_run:
         optimum_cli("model", "out", show_command=False, debug_logs=True)
     mock_run.assert_called_once()
     assert os.environ["TRANSFORMERS_VERBOSITY"] == "error"
@@ -102,7 +106,9 @@ def test_optimum_cli_debug_logs_restores_existing_env_var(monkeypatch):
 def test_optimum_cli_debug_logs_cleans_up_on_failure(monkeypatch):
     monkeypatch.delenv("TRANSFORMERS_VERBOSITY", raising=False)
     error = subprocess.CalledProcessError(1, ["optimum-cli"], output=b"", stderr=b"boom")
-    with patch("utils.cmd_helper.subprocess.run", side_effect=error):
+    with patch("utils.cmd_helper.platform.system", return_value="Windows"), patch(
+        "utils.cmd_helper.subprocess.run", side_effect=error
+    ):
         with pytest.raises(subprocess.CalledProcessError):
             optimum_cli("model", "out", show_command=False, debug_logs=True)
     assert "TRANSFORMERS_VERBOSITY" not in os.environ
