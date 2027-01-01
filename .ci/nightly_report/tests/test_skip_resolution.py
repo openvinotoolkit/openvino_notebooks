@@ -101,6 +101,12 @@ def test_get_ignored_notebooks_from_yaml(skip_config, validation_config, expecte
     assert {n.as_posix() for n in notebooks} == expected
 
 
+def test_get_skip_config_notebooks_empty_file(tmp_path):
+    empty = tmp_path / "empty.yml"
+    empty.write_text("")
+    assert get_ignored_notebooks_from_yaml(config("ubuntu-22.04", "3.11", "cpu"), empty) == []
+
+
 def test_get_skip_config_notebooks_missing_file(tmp_path, capsys):
     missing = tmp_path / "missing.yml"
     assert get_ignored_notebooks_from_yaml(config("ubuntu-22.04", "3.11", "cpu"), missing) == []
