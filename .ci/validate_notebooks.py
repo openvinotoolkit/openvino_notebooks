@@ -155,6 +155,8 @@ def get_ignored_notebooks_from_yaml(validation_config: ValidationConfig, skip_co
         return ignored_notebooks
     with open(skip_config_file_path, "r") as f:
         skipped_notebooks_config: list[SkippedNotebook] = yaml.safe_load(f)
+    if skipped_notebooks_config is None:
+        skipped_notebooks_config = []
     for skipped_notebook in skipped_notebooks_config:
         skips = skipped_notebook["skips"]
         for skip in skips:
