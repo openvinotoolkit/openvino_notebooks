@@ -8,7 +8,7 @@ import platform
 
 def clone_repo(repo_url: str, revision: str = None, add_to_sys_path: bool = True) -> Path:
     """Clone a repository if needed and check out the requested revision, including in an existing checkout."""
-    repo_path = Path(repo_url.split("/")[-1].replace(".git", ""))
+    repo_path = Path(repo_url.rstrip("/").split("/")[-1].removesuffix(".git"))
 
     if not repo_path.exists():
         try:
