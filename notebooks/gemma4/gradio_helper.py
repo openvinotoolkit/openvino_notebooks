@@ -122,35 +122,41 @@ def make_demo(pipe):
             output_queue.put(subword)
             return ov_genai.StreamingStatus.RUNNING
 
-        # Start chat with system prompt for each conversation
-        pipe.start_chat(system_message=system_prompt or "You are a helpful assistant.")
+        # Build chat history with system prompt and user message
+        chat_history = ov_genai.ChatHistory(
+            [
+                {"role": "system", "content": system_prompt or "You are a helpful assistant."},
+                {"role": "user", "content": message["text"]},
+            ]
+        )
 
         def generate_in_thread():
             try:
                 if len(images) == 1:
                     pipe.generate(
-                        message["text"],
+                        chat_history,
                         image=images[0],
                         max_new_tokens=max_new_tokens,
                         streamer=streamer,
                     )
                 elif images:
                     pipe.generate(
-                        message["text"],
+                        chat_history,
                         images=images,
                         max_new_tokens=max_new_tokens,
                         streamer=streamer,
                     )
                 else:
                     pipe.generate(
-                        message["text"],
+                        chat_history,
                         max_new_tokens=max_new_tokens,
                         streamer=streamer,
                     )
             finally:
                 stream_complete.set()
 
-        Thread(target=generate_in_thread).start()
+        thread = Thread(target=generate_in_thread)
+        thread.start()
 
         # Stream results
         buffer = ""
@@ -162,8 +168,8 @@ def make_demo(pipe):
             except queue.Empty:
                 continue
 
+        thread.join()
         yield buffer
-        pipe.finish_chat()
 
     examples = [
         [
