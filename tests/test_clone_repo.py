@@ -42,16 +42,17 @@ def test_clone_repo_checks_out_revision(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "repo_url",
+    ("repo_url", "expected_name"),
     [
-        "https://github.com/example/some-repo/",
-        "https://github.com/example/some-repo///",
-        "https://github.com/example/some-repo.git/",
+        ("https://github.com/example/some-repo/", "some-repo"),
+        ("https://github.com/example/some-repo///", "some-repo"),
+        ("https://github.com/example/some-repo.git/", "some-repo"),
+        ("https://github.com/example/myuser.github.io/", "myuser.github.io"),
     ],
 )
-def test_clone_repo_strips_trailing_slashes(tmp_path, monkeypatch, repo_url):
+def test_clone_repo_strips_trailing_slashes(tmp_path, monkeypatch, repo_url, expected_name):
     monkeypatch.chdir(tmp_path)
     with patch("subprocess.run") as run:
         repo_path = clone_repo(repo_url, add_to_sys_path=False)
-    assert str(repo_path) == "some-repo"
+    assert str(repo_path) == expected_name
     assert run.call_args[0][0] == ["git", "clone", repo_url]
