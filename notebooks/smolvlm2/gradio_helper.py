@@ -31,10 +31,10 @@ def make_demo(model, processor):
         for hist in history:
             if hist["role"] == "user" and isinstance(hist["content"], tuple):
                 file_name = hist["content"][0]
-            if file_name.endswith((".png", ".jpg", ".jpeg")):
-                media_queue.append({"type": "image", "path": file_name})
-            elif file_name.endswith(".mp4"):
-                media_queue.append({"type": "video", "path": file_name})
+                if file_name.endswith((".png", ".jpg", ".jpeg")):
+                    media_queue.append({"type": "image", "path": file_name})
+                elif file_name.endswith(".mp4"):
+                    media_queue.append({"type": "video", "path": file_name})
 
         for hist in history:
             if hist["role"] == "user" and isinstance(hist["content"], str):
