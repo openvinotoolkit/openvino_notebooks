@@ -3,7 +3,22 @@ from operator import itemgetter
 
 import cv2
 import numpy as np
-from pythreejs import *
+from pythreejs import (
+    AmbientLight,
+    AxesHelper,
+    BufferAttribute,
+    BufferGeometry,
+    DirectionalLight,
+    GridHelper,
+    LineBasicMaterial,
+    LineSegments,
+    OrbitControls,
+    PerspectiveCamera,
+    Points,
+    PointsMaterial,
+    Renderer,
+    Scene,
+)
 
 
 class Engine3js:
@@ -36,8 +51,8 @@ class Engine3js:
     ):
         self.view_width = view_width
         self.view_height = view_height
-        self.position = position
-
+        self.position = [300 , 100 ,0] if position is None else list(position)
+        look_at_pos = [0, 0, 0] if lookAtPos is None else list(lookAtPos)
         # set the camera
         self.cam = PerspectiveCamera(position=self.position, aspect=self.view_width / self.view_height)
         self.cam.lookAt(lookAtPos)
@@ -137,7 +152,7 @@ class Skeleton(Geometry):
             normalized=False,
         )
         # self.geometry.attributes["color"] = self.colorSet
-        self.body_edges = body_edges
+        self.body_edges = [] if body_edges is None else body_edges
 
     def __call__(self, poses_3d):
         poses = []
@@ -174,10 +189,10 @@ class Cloudpoint(Geometry):
     This is the class for drawing cloud points.
     """
 
-    def __init__(self, name="cloudpoint", points=[], point_size=5, line=None, points_color="blue"):
+    def __init__(self, name="cloudpoint", points=None, point_size=5, line=None, points_color="blue"):
         super(Cloudpoint, self).__init__(name)
         self.material = PointsMaterial(size=point_size, color=points_color)
-        self.points = points
+        self.points = [] if points is None else points
         self.line = line
 
     def __call__(self, points_3d):
@@ -258,7 +273,7 @@ class Cloudpoint(Geometry):
         return cloud_points
 
 
-def Box_bounding(Geometry):
+class Box_bounding(Geometry):
     def __init__(self, name="Box", lineWidth=3):
         super(Box_bounding, self).__init__(name)
         self.material = LineBasicMaterial(vertexColors="VertexColors", linewidth=lineWidth)
@@ -531,7 +546,8 @@ def parse_poses(inference_results, input_scale, stride, fx, is_video=False):
         )
         mean_2d = np.array([mean_2d[0, 0], mean_2d[1, 0], fx * input_scale / stride])
         mean_3d = np.array([mean_3d[0, 0], mean_3d[1, 0], 0])
-        translation = numerator / denominator * mean_2d - mean_3d
+        scale = numerator/denominator if denominator > 0 else 1.0
+        translation = scale * mean_2d - mean_3d
 
         if is_video:
             translation = current_poses_2d[pose_id].filter(translation)
